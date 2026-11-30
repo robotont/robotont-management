@@ -4,6 +4,7 @@
 
     robots.py networks                 networks to scan: this machine's (server/state/networks.json),
                                        plus the /24 of every enrolled and every discovered robot
+    robots.py own-addresses            this machine's addresses, left out of the scan
     robots.py scanned FILE             record the scan result (JSON list of {name, address}):
                                        rewrites server/state/robots.json, updates the address of an
                                        enrolled robot that moved, re-renders the Prometheus targets,
@@ -56,6 +57,15 @@ def discovered():
             return {k: v for k, v in json.load(f).items() if robot_number(k)}
     except (OSError, ValueError):
         return {}
+
+
+def own_addresses():
+    """This machine's own addresses (server/state/networks.json): not robots, never probed."""
+    try:
+        with open(NETWORKS_FILE) as f:
+            return [item["address"] for item in json.load(f)]
+    except (OSError, ValueError, KeyError):
+        return []
 
 
 def networks():
@@ -163,6 +173,8 @@ def choices(kind):
 def main(argv):
     if argv[:1] == ["networks"]:
         print("\n".join(networks()))
+    elif argv[:1] == ["own-addresses"]:
+        print("\n".join(own_addresses()))
     elif argv[:1] == ["scanned"] and len(argv) == 2:
         with open(argv[1]) as f:
             found = json.load(f)

@@ -38,12 +38,17 @@
       register: probe
       changed_when: false
 
-    - name: Add every SSH host as a candidate
+    - name: List this machine's own addresses (not robots)
+      ansible.builtin.command: python3 {{ playbook_dir }}/../scripts/robots.py own-addresses
+      register: own_addresses
+      changed_when: false
+
+    - name: Add every other SSH host as a candidate
       ansible.builtin.add_host:
         name: "candidate-{{ item }}"
         groups: candidates
         ansible_host: "{{ item }}"
-      loop: "{{ probe.stdout_lines }}"
+      loop: "{{ probe.stdout_lines | difference(own_addresses.stdout_lines) }}"
       changed_when: false
 
 - name: Ask every SSH host for its hostname
