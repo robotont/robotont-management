@@ -155,7 +155,9 @@
     # overlay is loaded. An enrolled robot keeps the value of its enrolment file (editable there);
     # -e robotont_camera=true|false wins over both.
     - name: Look for the IMX500 camera
-      ansible.builtin.shell: grep -qis imx500 /sys/bus/i2c/devices/*/name /sys/class/video4linux/*/name /proc/device-tree/*/compatible 2>/dev/null
+      ansible.builtin.shell: >-
+        grep -qis imx500 /sys/bus/i2c/devices/*/name /sys/class/video4linux/*/name
+        /proc/device-tree/*/compatible 2>/dev/null
       register: camera_probe
       changed_when: false
       failed_when: false
@@ -215,6 +217,7 @@
         msg: >-
           {{ inventory_hostname }} ({{ 'Robotont 3 Lite' if robotont_generation == '3lite' else 'Robotont 3' }},
           camera {{ 'yes' if robotont_camera | bool else 'no' }}) enrolled at {{ ansible_host }}.
-          {{ 'Hotspot robotont-' ~ robotont_id ~ ' written.' if (robot_password | default(wifi_pass | default(''))) | length >= 8
+          {{ 'Hotspot robotont-' ~ robotont_id ~ ' written.'
+             if (robot_password | default(wifi_pass | default(''))) | length >= 8
              else 'No hotspot: the robot password is shorter than 8 characters (WPA2 minimum).' }}
           Next: 2. Deploy (reload the page: the dropdown now lists this robot).

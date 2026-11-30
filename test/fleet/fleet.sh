@@ -78,7 +78,7 @@ up() {
   [ $# -ge 1 ] || die "usage: fleet.sh up N [N ...]"
   local n name tmp
   for n in "$@"; do
-    [[ "$n" =~ ^[1-9][0-9]{0,2}$ ]] && [ "$n" -le 254 ] || die "robot number 1 to 254 expected, got '$n'"
+    if ! { [[ "$n" =~ ^[1-9][0-9]{0,2}$ ]] && [ "$n" -le 254 ]; }; then die "robot number 1 to 254 expected, got '$n'"; fi
     name=robotont-$n
     if multipass info "$name" > /dev/null 2>&1; then
       echo "fleet: $name exists, starting it"; multipass start "$name"; continue
