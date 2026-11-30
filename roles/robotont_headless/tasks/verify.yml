@@ -1,0 +1,28 @@
+---
+# After the handover (and the rediscovery in playbooks/setup_ubuntu.yml): services enabled,
+# NetworkManager owns a connected interface.
+- name: Enable NetworkManager and avahi at boot
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    enabled: true
+    state: started
+  loop:
+    - NetworkManager
+    - avahi-daemon
+
+- name: Read what NetworkManager manages
+  ansible.builtin.command: nmcli -t -f DEVICE,TYPE,STATE,CONNECTION device status
+  register: nm_devices
+  changed_when: false
+
+- name: Report
+  ansible.builtin.debug:
+    var: nm_devices.stdout_lines
+
+- name: Check that NetworkManager has at least one connected interface
+  ansible.builtin.assert:
+    that: nm_devices.stdout_lines | select('search', ':connected') | reject('search', '^lo:') | list | length > 0
+    fail_msg: >-
+      NetworkManager manages no connected interface after the handover (see the report above).
+      Restart NetworkManager or reboot the robot, then re-run.
+    quiet: true

@@ -2,26 +2,27 @@
 """Semaphore bootstrap for the Robotont (standard library only).
 
 Creates or updates, idempotently, from environment variables: the project, the key store
-(robot SSH key, robot sudo password, a "none" key for the local repository), the repository,
-the inventory, the environment with the Wi-Fi variables, and the task templates listed in
-templates.json (templates not listed there are removed). Runs automatically from docker compose
-(service "bootstrap") once Semaphore is healthy. It can also run a template and print its
-output, for scripted tests:
+(robot SSH key, robot password, a "none" key for the local repository), the repository, the
+inventory, the environment that carries the robot password to the playbooks, and the task
+templates listed in templates.json (templates not listed there are removed). Runs automatically
+from docker compose (service "bootstrap") once Semaphore is healthy. Two more commands:
 
   bootstrap.py                                   apply the configuration
-  bootstrap.py run "3. Status"
-  bootstrap.py run "1. Setup Ubuntu" --var robot_address=robotont-123.local --var robotont_id=123 \
-                                     --var robot_type=3lite --var robotont_camera=false
-  (--var key=value answers a dialog field or sets an extra variable)
+  bootstrap.py dropdowns                         refresh only the dropdowns of the templates (robots,
+                                                 stacks); "0. Scan" and "1. Setup Ubuntu" call this
+                                                 inside the Semaphore container
+  bootstrap.py run "2. Deploy" --var robot=all   run a template and print its output, for scripted
+                                                 tests (--var key=value answers a dialog field)
 
 templates.json entries: name, playbook, description, optional survey_vars in Semaphore's format
-(name, title, description, type "" | int | enum | secret, required, default_value, values
-[{name, value}]). The run dialog shows the survey fields only: no Limit, tags or CLI arguments.
+(name, title, description, type "" | int | enum | secret | text, required, default_value, values
+[{name, value}]). A values entry "@stacks", "@robots" or "@robots_setup" is filled here (the
+stack directories, the enrolled robots, the robots a Setup can target; see scripts/robots.py).
+The run dialog shows the survey fields only: no Limit, tags or CLI arguments.
 
-Environment: SEMAPHORE_URL, SEMAPHORE_ADMIN, SEMAPHORE_ADMIN_PASSWORD, PROJECT_NAME, ROBOT_USER,
-ROBOT_SSH_KEY_FILE (path inside the container), ROBOT_SUDO_PASSWORD, REPO_PATH, REPO_BRANCH,
-INVENTORY_PATH, TEMPLATES_FILE, WIFI_PASS, WIFI_HOTSPOT_PASSWORD, WIFI_CLIENT_SSID,
-WIFI_CLIENT_PASSWORD.
+Environment: SEMAPHORE_URL, SEMAPHORE_ADMIN, SEMAPHORE_ADMIN_PASSWORD, PROJECT_NAME,
+ROBOT_SSH_KEY_FILE (path inside the container), ROBOT_PASSWORD, REPO_PATH, REPO_BRANCH,
+INVENTORY_PATH, TEMPLATES_FILE.
 """
 import http.cookiejar
 import json
@@ -35,20 +36,17 @@ URL = os.environ.get("SEMAPHORE_URL", "http://semaphore:3000").rstrip("/")
 ADMIN = os.environ.get("SEMAPHORE_ADMIN", "admin")
 ADMIN_PW = os.environ.get("SEMAPHORE_ADMIN_PASSWORD", "admin")
 PROJECT = os.environ.get("PROJECT_NAME", "Robotont fleet")
-ROBOT_USER = os.environ.get("ROBOT_USER", "peko")
+ROBOT_USER = "peko"                 # the account every robot has (set in Raspberry Pi Imager)
 SSH_KEY_FILE = os.environ.get("ROBOT_SSH_KEY_FILE_IN_CONTAINER", "/run/secrets/robot_ssh_key")
-SUDO_PW = os.environ.get("ROBOT_SUDO_PASSWORD", "")
+ROBOT_PW = os.environ.get("ROBOT_PASSWORD", "")      # peko's password: sudo, and the robots' hotspot
 REPO_PATH = os.environ.get("REPO_PATH", "/repositories/robotont-management")
 REPO_BRANCH = os.environ.get("REPO_BRANCH", "main")
 INVENTORY_PATH = os.environ.get("INVENTORY_PATH", "inventory")
 TEMPLATES_FILE = os.environ.get("TEMPLATES_FILE", os.path.join(os.path.dirname(__file__), "templates.json"))
 STACKS_DIR = os.environ.get("STACKS_DIR", os.path.join(os.path.dirname(__file__), "..", "robot", "stacks"))
-EXTRA_VARS = {
-    name: os.environ[var]
-    for name, var in (("wifi_pass", "WIFI_PASS"), ("wifi_hotspot_password", "WIFI_HOTSPOT_PASSWORD"),
-                      ("wifi_client_ssid", "WIFI_CLIENT_SSID"), ("wifi_client_password", "WIFI_CLIENT_PASSWORD"))
-    if os.environ.get(var)
-}
+# Extra variables every playbook gets: the one password, under its name and under the name the
+# legacy robotont-setup playbook uses for the hotspot.
+EXTRA_VARS = {"robot_password": ROBOT_PW, "wifi_pass": ROBOT_PW} if ROBOT_PW else {}
 
 KEY_SSH, KEY_SUDO, KEY_NONE = f"{ROBOT_USER}-ssh", f"{ROBOT_USER}-sudo", "none"
 REPO_NAME, INVENTORY_NAME, ENV_NAME = "robotont-management", "robots", "robotont-secrets"
@@ -115,38 +113,47 @@ def ensure(api, kind, list_path, name, body, create_path=None, item_path=None):
     return created["id"]
 
 
-def network_choices():
-    """Dropdown entries for "0. Find robots": the interfaces of this machine, then the networks the
-    enrolled robots are on. Each entry's value is the CIDR the playbook scans."""
-    choices, seen = [], set()
-    path = os.path.join(REPO_PATH, "server", "networks.json")
-    try:
-        with open(path) as f:
-            for item in json.load(f):
-                if item["network"] not in seen:
-                    seen.add(item["network"])
-                    choices.append({"name": f"{item['interface']}: {item['network']}", "value": item["network"]})
-    except (OSError, ValueError, KeyError):
-        pass
-    import glob
-    import ipaddress
-    import re
-    for robot_file in sorted(glob.glob(os.path.join(REPO_PATH, "inventory", "robots", "*.yaml"))):
-        try:
-            text = open(robot_file).read()
-            address = re.search(r"ansible_host:\s*([0-9.]+)", text)
-            if not address:
-                continue
-            network = str(ipaddress.ip_interface(address.group(1) + "/24").network)
-            if network not in seen:
-                seen.add(network)
-                robot = os.path.basename(robot_file).rsplit(".", 1)[0]
-                choices.append({"name": f"robots: {network} ({robot})", "value": network})
-        except (OSError, ValueError):
+def robot_choices(kind):
+    """Dropdown entries from scripts/robots.py: "enrolled" (jobs 2 to 4) or "setup" (1. Setup Ubuntu)."""
+    import subprocess
+    script = os.path.join(REPO_PATH, "scripts", "robots.py")
+    result = subprocess.run(["python3", script, "choices", kind], capture_output=True, text=True)
+    if result.returncode != 0:
+        print(f"  robots       cannot list ({result.stderr.strip()})")
+        return [{"name": "robot list unavailable", "value": "none"}]
+    return json.loads(result.stdout)
+
+
+def load_templates():
+    """templates.json with every "@..." dropdown filled in."""
+    with open(TEMPLATES_FILE) as f:
+        templates = json.load(f)
+    # "@stacks" = the directories under robot/stacks (one per stack).
+    stacks = sorted(d for d in os.listdir(STACKS_DIR)
+                    if not d.startswith("_") and os.path.isdir(os.path.join(STACKS_DIR, d))
+                    and (os.path.exists(os.path.join(STACKS_DIR, d, "compose.yaml"))
+                         or os.path.exists(os.path.join(STACKS_DIR, d, "run.sh"))))
+    fills = {"@stacks": [{"name": w, "value": w} for w in stacks],
+             "@robots": robot_choices("enrolled"), "@robots_setup": robot_choices("setup")}
+    for key, values in fills.items():
+        print(f"  {key[1:]:<12} {', '.join(v['name'] for v in values)}")
+    for t in templates:
+        for var in t.get("survey_vars", []):
+            if isinstance(var.get("values"), str) and var["values"] in fills:
+                var["values"] = fills[var["values"]]
+    return templates
+
+
+def refresh_dropdowns(api):
+    """Rewrite the survey fields of the existing templates (the dropdowns), nothing else."""
+    pid = by_name(api.must("GET", "/api/projects"), PROJECT)["id"]
+    existing = api.must("GET", f"/api/project/{pid}/templates")
+    for t in load_templates():
+        current = by_name(existing, t["name"])
+        if not current:
             continue
-    if not choices:
-        choices.append({"name": "none found: use the Other network field", "value": "0.0.0.0/32"})
-    return choices
+        api.must("PUT", f"/api/project/{pid}/templates/{current['id']}", {**current, "survey_vars": t.get("survey_vars", [])})
+        print(f"  template     {t['name']!r}: dropdowns refreshed")
 
 
 def configure(api):
@@ -167,12 +174,12 @@ def configure(api):
         print(f"  key          {KEY_SSH!r}: skipped, {SSH_KEY_FILE} not mounted")
         ssh_id = None
     sudo_id = None
-    if SUDO_PW:
+    if ROBOT_PW:
         sudo_id = ensure(api, "key", keys, KEY_SUDO, {
             "name": KEY_SUDO, "type": "login_password", "project_id": pid, "override_secret": True,
-            "login_password": {"login": "root", "password": SUDO_PW}})   # login = user to become
+            "login_password": {"login": "root", "password": ROBOT_PW}})   # login = user to become
     else:
-        print(f"  key          {KEY_SUDO!r}: skipped, ROBOT_SUDO_PASSWORD empty")
+        print(f"  key          {KEY_SUDO!r}: skipped, ROBOT_PASSWORD empty")
     none_id = by_name(api.must("GET", keys), KEY_NONE)["id"]
 
     repo_id = ensure(api, "repository", f"/api/project/{pid}/repositories", REPO_NAME, {
@@ -187,27 +194,9 @@ def configure(api):
 
     env_id = ensure(api, "environment", f"/api/project/{pid}/environment", ENV_NAME, {
         "name": ENV_NAME, "project_id": pid, "json": json.dumps(EXTRA_VARS), "env": "{}"})
-    print(f"  environment  variables: {', '.join(EXTRA_VARS) or 'none set'}")
+    print(f"  environment  variables: {', '.join(EXTRA_VARS) or 'none set (ROBOT_PASSWORD empty)'}")
 
-    with open(TEMPLATES_FILE) as f:
-        templates = json.load(f)
-    # "@stacks" in a dropdown = the directories under robot/stacks (one per stack).
-    stacks = sorted(d for d in os.listdir(STACKS_DIR)
-                        if not d.startswith("_") and os.path.isdir(os.path.join(STACKS_DIR, d))
-                        and (os.path.exists(os.path.join(STACKS_DIR, d, "compose.yaml"))
-                             or os.path.exists(os.path.join(STACKS_DIR, d, "run.sh"))))
-    # "@networks" in a dropdown = this machine's networks (server/networks.json, written by the
-    # host-networks service) plus the /24 of every enrolled robot. At least one entry is needed for
-    # a dropdown; without any, a placeholder tells the operator to use the free-text field.
-    network_values = network_choices()
-    for t in templates:
-        for var in t.get("survey_vars", []):
-            if var.get("values") == "@stacks":
-                var["values"] = [{"name": w, "value": w} for w in stacks]
-                print(f"  stacks       {', '.join(stacks)}")
-            if var.get("values") == "@networks":
-                var["values"] = network_values
-                print(f"  networks     {', '.join(v['name'] for v in network_values)}")
+    templates = load_templates()
     for t in templates:
         ensure(api, "template", f"/api/project/{pid}/templates", t["name"], {
             "project_id": pid, "name": t["name"], "app": "ansible", "playbook": t["playbook"],
@@ -249,12 +238,13 @@ def run_template(api, name, variables):
 
 
 def prepare_repository():
-    """The Semaphore container (uid 1001) writes two things into the bind-mounted repository: the
-    enrolment files (1. Setup Ubuntu) and the Prometheus targets. On Linux the bind mount keeps the
-    host's ownership, so make just those two directories writable for everyone. This one-shot runs
-    as root and also gives files written earlier by the container back to the repository owner."""
+    """The Semaphore container (uid 1001) writes three things into the bind-mounted repository: the
+    enrolment files (1. Setup Ubuntu), the Prometheus targets and the scan state (server/state).
+    On Linux the bind mount keeps the host's ownership, so make just those directories writable for
+    everyone. This one-shot runs as root and also gives files written earlier by the container
+    back to the repository owner."""
     owner = os.stat(REPO_PATH)
-    for rel in (("inventory", "robots"), ("server", "prometheus", "targets")):
+    for rel in (("inventory", "robots"), ("server", "prometheus", "targets"), ("server", "state")):
         path = os.path.join(REPO_PATH, *rel)
         try:
             os.makedirs(path, exist_ok=True)
@@ -310,6 +300,9 @@ def main(argv):
     api = Api(URL)
     wait_for_api(api)
     login(api)
+    if argv[:1] == ["dropdowns"]:
+        refresh_dropdowns(api)
+        return
     if argv[:1] == ["run"]:
         usage = "usage: bootstrap.py run <template> [--var key=value ...]"
         name = argv[1] if len(argv) > 1 else sys.exit(usage)

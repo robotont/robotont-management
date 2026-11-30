@@ -1,24 +1,24 @@
 ---
-# 3. Switch stack: activate a stack on ONE robot with the container runtime (notes/07).
-#   Inputs: robotont_id (Robot number), stack (a directory under robot/stacks)
-#   CLI:    ansible-playbook playbooks/switch_stack.yml -K -e robotont_id=123 -e stack=driver
-- name: Select the robot
+# 3. Switch stack: activate a stack on the selected robots with the container runtime (notes/07).
+#   Inputs: robot ("all" or robotont-N), stack (a directory under robot/stacks)
+#   CLI:    ansible-playbook playbooks/switch_stack.yml -K -e robot=robotont-123 -e stack=driver
+- name: Select the robots
   hosts: localhost
   gather_facts: false
   tasks:
     - name: Check the inputs
       ansible.builtin.assert:
         that:
-          - robotont_id is defined
-          - ('robotont-' ~ robotont_id) in groups['all']
+          - robot is defined
+          - robot == 'all' or robot in groups['all']
           - stack is defined
           - stack is match('^[a-z0-9][a-z0-9-]{0,62}$')
         fail_msg: >-
-          Needed: robotont_id of an enrolled robot (1. Setup Ubuntu) and stack ([a-z0-9-], max 63 characters).
+          Needed: robot ("all" or an enrolled robotont-N) and stack ([a-z0-9-], max 63 characters).
         quiet: true
 
 - name: Switch the Robotont stack
-  hosts: "robotont-{{ robotont_id | default('none') }}"
+  hosts: "{{ 'robotont_rpi:robotont_nuc' if robot | default('') == 'all' else robot | default('none') }}"
   become: true
   vars:
     stack_wait_seconds: 60

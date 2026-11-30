@@ -120,44 +120,22 @@
   poll: 0
   when: netplan_renderer.changed
 
-- name: Wait for the host to come back
-  ansible.builtin.wait_for_connection:
-    delay: 20
-    timeout: 300
+# NetworkManager identifies itself to DHCP differently than the Imager's network stack, so the
+# router may hand the robot a new lease here or at the reboot that follows (seen twice in the lab
+# and in the test fleet). The rescue marks the robot; playbooks/rediscover.yml then finds it on
+# its network by hostname and the play continues at the new address.
+- name: Wait for the host to come back after the handover
   when: netplan_renderer.changed
+  block:
+    - name: Wait at {{ ansible_host }}
+      ansible.builtin.wait_for_connection:
+        delay: 20
+        timeout: 120
+  rescue:
+    - name: Note that the robot did not come back at its old address
+      ansible.builtin.set_fact:
+        robotont_lost_address: "{{ ansible_host }}"
 
 # The systemd-networkd addresses and leases survive the handover next to NetworkManager's and
 # expire minutes later; avahi announces both, and an SSH session on an old one dies mid-task
 # (seen during "2. Setup ROS" on 2026-09-27). A reboot leaves NetworkManager as the only owner.
-- name: Reboot so that NetworkManager owns the interfaces from boot (no stale addresses)
-  ansible.builtin.reboot:
-    reboot_timeout: 600
-    post_reboot_delay: 20
-    msg: "Reboot after the network handover (robotont-management)"
-  when: netplan_renderer.changed
-
-- name: Enable NetworkManager and avahi at boot
-  ansible.builtin.systemd_service:
-    name: "{{ item }}"
-    enabled: true
-    state: started
-  loop:
-    - NetworkManager
-    - avahi-daemon
-
-- name: Read what NetworkManager manages
-  ansible.builtin.command: nmcli -t -f DEVICE,TYPE,STATE,CONNECTION device status
-  register: nm_devices
-  changed_when: false
-
-- name: Report
-  ansible.builtin.debug:
-    var: nm_devices.stdout_lines
-
-- name: Check that NetworkManager has at least one connected interface
-  ansible.builtin.assert:
-    that: nm_devices.stdout_lines | select('search', ':connected') | reject('search', '^lo:') | list | length > 0
-    fail_msg: >-
-      NetworkManager manages no connected interface after the handover (see the report above).
-      Restart NetworkManager or reboot the robot, then re-run.
-    quiet: true

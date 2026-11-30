@@ -9,7 +9,8 @@ University of Tartu. It works from a Windows, macOS or Linux computer.
 
 ## What you can do
 
-- Set up a new robot in about five minutes: network, hostname, devices, Docker.
+- Set up new robots in about five minutes, all at once: network, devices, Docker. The robot
+  number comes from the hostname on the card; nothing to type.
 - Deploy the robot software as Docker images, built automatically by GitHub.
 - Switch what a robot runs: the standard driver, a demo, a test, or any container image you name.
 - See every robot on one dashboard: online or not, last seen, what it runs, its devices, its health.
@@ -30,7 +31,8 @@ University of Tartu. It works from a Windows, macOS or Linux computer.
    command and configure themselves.
 3. **Repository.** The Ansible playbooks behind the jobs, the stack definitions, the image
    recipes, and the list of robots. The list of robots is one small file per robot under
-   `inventory/robots/`. The jobs read it, and the monitoring follows it automatically.
+   `inventory/robots/`. The jobs read it, and the monitoring follows it automatically. The job
+   "0. Scan" finds the robots on the network and keeps their addresses current.
 
 ## Prerequisites
 
@@ -51,8 +53,8 @@ Log out and in again, then check:
 docker compose version
 ```
 
-`avahi-daemon` and `libnss-mdns` let your computer resolve the robots' names (`robotont-N.local`).
-Ubuntu Desktop has them already; Ubuntu Server does not.
+`avahi-daemon` and `libnss-mdns` are optional: they let your computer resolve the robots' names
+(`robotont-N.local`) for your own `ssh`. The jobs work with addresses and do not need them.
 
 ### macOS
 
@@ -94,16 +96,14 @@ These are the only steps done by hand. Everything after them is a job in Semapho
   - user: `peko`, with the password you choose (`peko:<password>`);
   - SSH: enabled, with public key authentication and your public key;
   - Wi-Fi: the lab network, if there is one.
-- **Boot the robot on a network with internet**: the lab Wi-Fi, or a cable to a router. The
-  first boot installs the name service; without internet the robot never answers to
-  `robotont-N.local`.
-- **Write the secrets file** `server/.env` on the management computer:
-  - the path to your private SSH key;
-  - the `peko` password;
-  - the Wi-Fi password of the robot hotspot, and the lab Wi-Fi name and password.
-  The file is never committed.
+- **Boot the robot on the lab network.** It needs no internet for that; the jobs need internet
+  on the robot later, for the packages and the images.
+- **Write the secrets file** `server/.env` on the management computer: the `peko` password
+  (one line), and the path to your private SSH key if it is not `~/.ssh/id_ed25519`. The same
+  password protects each robot's own hotspot, so use 8 characters or more. The file is never
+  committed.
 - **Log the robot in to the image registry**, as long as the image package on GitHub is private:
-  `ssh peko@robotont-N.local docker login ghcr.io`, with a read-only token. Once per robot, after
+  `ssh peko@<address> docker login ghcr.io`, with a read-only token. Once per robot, after
   "1. Setup Ubuntu".
 - **Use a shared network.** The lab Wi-Fi or a router with DHCP is the normal case. A cable from
   the robot into your computer works on a bench if you enable connection sharing on the computer.
@@ -111,14 +111,14 @@ These are the only steps done by hand. Everything after them is a job in Semapho
 
 Semaphore and Grafana open with `admin` / `admin`. They are reachable only from the management
 computer unless you set `SEMAPHORE_BIND=0.0.0.0` in `server/.env`. The `peko` password is the
-only robot secret, and only the maintainer needs it.
+only secret, and only the maintainer needs it.
 
 ## Start
 
 ```
 git clone --recurse-submodules https://github.com/robotont/robotont-management.git
 cd robotont-management
-cp server/.env.example server/.env        # fill in the values
+cp server/.env.example server/.env        # put the peko password in
 docker compose -f server/compose.yaml up -d
 ```
 
@@ -127,42 +127,41 @@ same `up -d` command again after you change `server/.env` or add a stack.
 
 ## Add a robot
 
-1. Write the card as described above, put it into the robot, and boot it on a network with internet.
-2. Wait about two minutes, then check that `robotont-N.local` answers to `ping`. If it does not,
-   run the job "0. Find robots": pick your network from the dropdown, or type it in "Other
-   network" (for example `192.168.1.0/24`), and use the address the job prints.
-3. Run "1. Setup Ubuntu" with the address, the robot number, the robot type and whether the
-   camera is fitted. The job takes about five minutes and reboots the robot once.
-4. Run "2. Deploy" with the robot number. The robot pulls its images and starts the `driver`
+1. Write the card as described above, put it into the robot, and boot it on the lab network.
+2. Run "0. Scan". It lists every robot it finds with its address, new or already enrolled.
+3. Run "1. Setup Ubuntu" and choose "all new robots". The job takes about five minutes per
+   robot, runs on all of them at the same time, and reboots each once.
+4. Run "2. Deploy" and choose "all robots". The robots pull their images and start the `driver`
    stack. On a slow connection the pull takes a few minutes; the image is about 4 GB.
 
-The robot now appears on the dashboard. Commit the new file under `inventory/robots/` so that
-the list of robots is shared.
+The robots now appear on the dashboard. Commit the new files under `inventory/robots/` so that
+the list of robots is shared. Reload the Semaphore page after a scan or a setup: the robot
+dropdowns of the jobs are refreshed by those jobs.
 
 ## Jobs
 
-Every job works on one robot. A job runs again safely; it only changes what differs.
+Every job takes the robots from a dropdown: one robot, or all. A job runs again safely; it only
+changes what differs.
 
-### 0. Find robots
+### 0. Scan
 
-Scans a network for robots when `robotont-N.local` does not answer, and prints their addresses.
+Finds the robots. It probes the networks of your computer and of the known robots for SSH
+hosts, asks each for its hostname, and lists every `robotont-N` with its address. A robot that
+changed its address is updated in the list of robots. Nothing changes on the robots.
 
 | Input | Meaning | Example |
 |---|---|---|
-| Network | A network of your computer, from a dropdown | `192.168.1.0/24` |
-| Other network | A network not in the dropdown, written as CIDR (at most /22); overrides the dropdown | `10.42.0.0/24` |
+| Network (optional) | Scan only this network, written as CIDR (at most /22); empty scans every network of your computer and of the known robots | `192.168.1.0/24` |
 
 ### 1. Setup Ubuntu
 
-Prepares the operating system of a new robot and records the robot in the list. The job takes
-about five minutes and reboots the robot once. Run it again to change the number of a robot.
+Prepares the operating system of the selected robots and records them in the list. The job
+takes about five minutes and reboots each robot once. The robot number is the N of the
+hostname, the type is read from the hardware, the camera is detected.
 
 | Input | Meaning | Example |
 |---|---|---|
-| Robot address | The IP or the name of the robot | `192.168.1.21`, `robotont-123.local` |
-| Robot number | 1 to 254; becomes the hostname `robotont-N`, the ROS domain `N` and the hotspot address `192.168.200.N` | `123` |
-| Robot type | Robotont 3 Lite (Raspberry Pi 5) or Robotont 3 (Intel NUC) | `Robotont 3 Lite` |
-| Camera | Whether the IMX500 AI camera is fitted (Lite only) | `no` |
+| Robot | All new robots from the last scan, all robots, or one robot | `all new robots` |
 
 ### 2. Deploy
 
@@ -171,7 +170,7 @@ first deploy the robot pulls its images (about 4 GB) and starts the `driver` sta
 
 | Input | Meaning | Example |
 |---|---|---|
-| Robot number | A robot prepared by "1. Setup Ubuntu" | `123` |
+| Robot | All robots, or one robot prepared by "1. Setup Ubuntu" | `all robots` |
 
 ### 3. Switch stack
 
@@ -179,7 +178,7 @@ Stops the active stack and starts another one. The change survives a reboot.
 
 | Input | Meaning | Example |
 |---|---|---|
-| Robot number | A robot deployed by "2. Deploy" | `123` |
+| Robot | All robots, or one | `robotont-51` |
 | Stack | A stack from the repository; `host` runs the ROS installed on the robot itself (old robots) | `driver`, `demo-example` |
 
 ### 4. Run image
@@ -191,7 +190,7 @@ repository under `robot/stacks/`.
 
 | Input | Meaning | Example |
 |---|---|---|
-| Robot number | A robot deployed by "2. Deploy" | `123` |
+| Robot | All robots, or one | `robotont-51` |
 | Image | The image to run | `traefik/whoami:v1.11.0`, `ghcr.io/org/app:tag` |
 | Name | The stack name (lowercase letters, digits, hyphens); empty takes it from the image | `whoami` |
 | Command | Replaces the command of the image; empty keeps it | `ros2 run demo_nodes_cpp talker` |
@@ -200,8 +199,10 @@ repository under `robot/stacks/`.
 ### Without a job
 
 - **Remove a robot**: delete its file under `inventory/robots/` and run `up -d`.
-- **Bring in an old robot** with ROS installed on it: "1. Setup Ubuntu", then "2. Deploy". Its
-  ROS stays usable as the stack `host`.
+- **Bring in an old robot** with ROS installed on it: its hostname must be `robotont-N`; then
+  "0. Scan", "1. Setup Ubuntu", "2. Deploy". Its ROS stays usable as the stack `host`.
+- **Change the camera flag** of a robot: edit `robotont_camera` in its file under
+  `inventory/robots/` and run "1. Setup Ubuntu" again.
 
 ## The dashboard
 
@@ -225,8 +226,8 @@ publishes. `robot/images/README.md` is the guide for its maintainer: four files 
 
 | Symptom | Likely cause |
 |---|---|
-| `robotont-N.local` never answers | The robot had no internet at its first boot. Use "0. Find robots" and the address; "1. Setup Ubuntu" installs the name service. On macOS and Windows the dropdown cannot list your computer's networks: type the network in "Other network". |
-| A job says "Connection refused" or "unreachable" | Wrong address, the robot is off, or on a Linux bench the firewall of the shared connection. Check `ssh peko@<address>` from your computer first. |
+| "0. Scan" does not list a robot | The robot is off, on another network, or the public key on its card is not yours. Check `ssh peko@<address>` from your computer. On macOS and Windows the scan cannot see your computer's networks: type the network in the Network field. |
+| A job says "unreachable" | The robot is off, or its address changed. Run "0. Scan": it updates the address. On a Linux bench with a shared connection, also check the firewall of the shared connection. |
 | "1. Setup Ubuntu" fails at the Docker install | A fresh robot is still installing its own updates. Wait a few minutes and run the job again. |
 | "2. Deploy" fails at the pull | The robot has no internet, or the image package is private and the robot is not logged in. |
 | The dashboard shows a robot offline | The robot is off or unreachable. The "last seen" column tells you since when. |
@@ -235,7 +236,7 @@ publishes. `robot/images/README.md` is the guide for its maintainer: four files 
 ## Repository layout
 
 ```
-playbooks/        the jobs: find_robots, setup_ubuntu, deploy, switch_stack, run_image
+playbooks/        the jobs: scan, setup_ubuntu, deploy, switch_stack, run_image
 roles/            what the jobs do on a robot
 inventory/        the list of robots and their defaults
 robot/            what is deployed to a robot: stacks, image recipes, release files, tools

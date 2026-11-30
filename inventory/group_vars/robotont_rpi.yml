@@ -14,10 +14,8 @@ ansible_become: true
 # Variables the jazzy-rpi playbooks expect (compare external/robotont-setup-rpi/ansible/hosts.example).
 robotont_group: "{{ robotont_user }}"
 robotont_password: ""            # only used when the user does not exist yet (ours does)
-# Provided by the Semaphore environment or with -e, never in git:
-#   wifi_hotspot_password    password of the hotspot robotont-<id> (8 or more characters)
-#   wifi_client_ssid         lab Wi-Fi the robot joins when it is in range
-#   wifi_client_password
+# The hotspot robotont-<id> takes the one robot password (robot_password, from server/.env).
+# The lab Wi-Fi is the profile Raspberry Pi Imager wrote to the card.
 
 # Container runtime defaults for Lite robots (notes/07). The Lite release file pins the packages a
 # Lite robot runs (robot/releases/2026.09-lite.repos); it is also the image tag.

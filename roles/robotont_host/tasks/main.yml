@@ -58,6 +58,7 @@
   ansible.builtin.command: ufw disable
   when: "ufw_status.rc == 0 and 'Status: active' in ufw_status.stdout"
 
+# WPA2 needs 8 characters or more; a shorter robot password means no hotspot (reported).
 - name: Write the hotspot profile robotont-{{ robotont_id }}
   ansible.builtin.template:
     src: hotspot.nmconnection.j2
@@ -68,12 +69,10 @@
   when: robotont_hotspot_password | length >= 8
   notify: Reload NetworkManager connections
 
-- name: Write the lab Wi-Fi profile
-  ansible.builtin.template:
-    src: client.nmconnection.j2
-    dest: /etc/NetworkManager/system-connections/robotont-client.nmconnection
-    owner: root
-    group: root
-    mode: "0600"
-  when: robotont_client_ssid | length > 0
+# The lab Wi-Fi is the profile written to the card by Raspberry Pi Imager (kept through the
+# handover). A profile this role wrote under the old configuration is removed.
+- name: Remove the lab Wi-Fi profile from the old configuration
+  ansible.builtin.file:
+    path: /etc/NetworkManager/system-connections/robotont-client.nmconnection
+    state: absent
   notify: Reload NetworkManager connections

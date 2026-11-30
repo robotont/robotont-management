@@ -1,0 +1,92 @@
+---
+# Finds the robots of the run-time group "robots" that stopped answering at their address
+# (fact robotont_lost_address, set by the rescues in roles/robotont_headless) on the /24 of that
+# address, by hostname, and points them at the new address. Imported by setup_ubuntu.yml after the
+# network handover and after the reboot. A robot that is not found stops the job with a message.
+- name: Find robots that came back with a new address
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: List the lost robots and their networks
+      ansible.builtin.set_fact:
+        lost: >-
+          {{ groups['robots'] | default([]) | map('extract', hostvars)
+             | selectattr('robotont_lost_address', 'defined') | rejectattr('robotont_lost_address', 'equalto', '')
+             | map(attribute='inventory_hostname') | list }}
+        lost_networks: >-
+          {{ groups['robots'] | default([]) | map('extract', hostvars)
+             | selectattr('robotont_lost_address', 'defined') | rejectattr('robotont_lost_address', 'equalto', '')
+             | map(attribute='robotont_lost_address') | map('regex_replace', '\.[0-9]+$', '.0/24') | unique | list }}
+
+    - name: Probe the networks of the lost robots for SSH hosts
+      ansible.builtin.command: python3 {{ playbook_dir }}/../scripts/find_robots.py {{ lost_networks | map('quote') | join(' ') }}
+      register: probe
+      changed_when: false
+      when: lost | length > 0
+
+    - name: Add every SSH host as a candidate
+      ansible.builtin.add_host:
+        name: "candidate-{{ item }}"
+        groups: candidates
+        ansible_host: "{{ item }}"
+      loop: "{{ probe.stdout_lines | default([]) }}"
+      changed_when: false
+      when: lost | length > 0
+
+# The candidates group persists between the two imports of this playbook; the hosts are only
+# asked when something is lost in this round.
+- name: Ask the candidates for their hostname
+  hosts: candidates
+  gather_facts: false
+  ignore_unreachable: true
+  vars:
+    ansible_ssh_common_args: -o ConnectTimeout=5 -o PasswordAuthentication=no
+  tasks:
+    - name: Read the hostname
+      ansible.builtin.raw: hostname
+      register: robot_name
+      changed_when: false
+      failed_when: false
+      when: hostvars['localhost'].lost | default([]) | length > 0
+
+- name: Continue with the lost robots at their new address
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Start a fresh match (this playbook is imported twice)
+      ansible.builtin.set_fact:
+        new_addresses: {}
+
+    - name: Match the hostnames to the lost robots
+      ansible.builtin.set_fact:
+        new_addresses: >-
+          {{ new_addresses | default({}) | combine({hostvars[item].robot_name.stdout | default('') | trim: hostvars[item].ansible_host})
+             if (hostvars[item].robot_name.stdout | default('') | trim) in lost else new_addresses | default({}) }}
+      loop: "{{ groups['candidates'] | default([]) }}"
+
+    - name: Stop when a lost robot was not found
+      ansible.builtin.assert:
+        that: lost | difference(new_addresses | default({}) | list) | length == 0
+        fail_msg: >-
+          {{ lost | difference(new_addresses | default({}) | list) | join(', ') }} did not come back on
+          {{ lost_networks | join(', ') }} within the time limit. Check that the robot is on, then run
+          "0. Scan" and this job again: the rest of the setup continues where it stopped.
+        quiet: true
+
+    - name: Point the lost robots at their new address
+      ansible.builtin.add_host:
+        name: "{{ item.key }}"
+        ansible_host: "{{ item.value }}"
+      loop: "{{ (new_addresses | default({})) | dict2items }}"
+      loop_control:
+        label: "{{ item.key }} now at {{ item.value }}"
+      changed_when: false
+
+- name: Clear the lost marks
+  hosts: robots
+  gather_facts: false
+  tasks:
+    - name: Forget the old address
+      ansible.builtin.set_fact:
+        robotont_lost_address: ""
+      when: robotont_lost_address | default('') | length > 0

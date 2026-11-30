@@ -1,16 +1,16 @@
 ---
-# 4. Run image: run any container image on ONE robot as a stack. Generates
+# 4. Run image: run any container image on the selected robots as a stack. Generates
 # /srv/robotont/stacks/<name>/compose.yaml on the robot (one service with the shared Robotont
 # settings: host network, ROS environment, optional hardware access), pulls the image as the robot
 # user (so a private registry works after `docker login` there), activates the stack and
 # restarts robotont.service. Nothing is written to the repository. Back to the standard bringup
 # with "3. Switch stack" driver; a generated stack is re-activated by running this again.
 #
-#   Inputs: robotont_id (Robot number), image (reference, e.g. traefik/whoami:v1.11.0 or
+#   Inputs: robot ("all" or robotont-N), image (reference, e.g. traefik/whoami:v1.11.0 or
 #           ghcr.io/org/app:tag), stack (Name, optional: default from the image),
 #           command (optional: overrides the image command), hardware (no/yes: /dev and the
 #           device cgroup rules, declares mainboard,lidar,gamepad)
-#   CLI:    ansible-playbook playbooks/run_image.yml -K -e robotont_id=123 -e image=traefik/whoami:v1.11.0
+#   CLI:    ansible-playbook playbooks/run_image.yml -K -e robot=robotont-123 -e image=traefik/whoami:v1.11.0
 - name: Check the inputs
   hosts: localhost
   gather_facts: false
@@ -18,12 +18,12 @@
     - name: Check the robot and the image reference
       ansible.builtin.assert:
         that:
-          - robotont_id is defined
-          - ('robotont-' ~ robotont_id) in groups['all']
+          - robot is defined
+          - robot == 'all' or robot in groups['all']
           - image is defined
           - image | string is match('^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,254}$')
         fail_msg: >-
-          Needed: robotont_id of an enrolled robot (1. Setup Ubuntu) and image, a reference such as
+          Needed: robot ("all" or an enrolled robotont-N) and image, a reference such as
           traefik/whoami:v1.11.0 or ghcr.io/org/app:tag (no spaces).
         quiet: true
 
@@ -53,12 +53,13 @@
           | reject('match', '^_') | sort | join(', ') }}).
         quiet: true
 
-    - name: Put only this robot into the run-time group
+    - name: Put the selected robots into the run-time group
       ansible.builtin.add_host:
-        name: "robotont-{{ robotont_id }}"
+        name: "{{ item }}"
         groups: robots
         stack: "{{ stack }}"
         hardware: "{{ hardware }}"
+      loop: "{{ (groups['robotont_rpi'] + groups['robotont_nuc']) if robot == 'all' else [robot] }}"
 
 - name: Run the image on the robot
   hosts: robots

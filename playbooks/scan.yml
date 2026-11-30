@@ -1,0 +1,104 @@
+---
+# 0. Scan: find the robots. Probes the networks of this machine and of the known robots for hosts
+# with SSH open, logs in to each with the fleet key and keeps every host whose hostname is
+# robotont-N (the hostname set in Raspberry Pi Imager). The result goes to server/state/robots.json,
+# the address of an enrolled robot that moved is updated in its enrolment file, and the robot
+# dropdowns of the other jobs are refreshed through the Semaphore API. Nothing is changed on
+# any robot. About 30 s per /24.
+#
+#   Input (optional): network, one CIDR to scan instead of the automatic list (at most /22).
+#   CLI:   ansible-playbook playbooks/scan.yml [-e network=192.168.1.0/24]
+- name: Probe the networks for SSH hosts
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: List the networks to scan
+      ansible.builtin.command: python3 {{ playbook_dir }}/../scripts/robots.py networks
+      register: known_networks
+      changed_when: false
+
+    - name: Decide which networks to scan
+      ansible.builtin.set_fact:
+        scan_networks: >-
+          {{ [network | trim] if (network | default('') | trim | length > 0) else known_networks.stdout_lines }}
+
+    - name: Check the networks
+      ansible.builtin.assert:
+        that:
+          - scan_networks | length > 0
+          - scan_networks | reject('match', '^[0-9]{1,3}(\.[0-9]{1,3}){3}/[0-9]{1,2}$') | list | length == 0
+        fail_msg: >-
+          No network to scan: give one as CIDR in the Network field (for example 192.168.1.0/24),
+          or run docker compose up -d on the server so that its networks are listed.
+        quiet: true
+
+    - name: Probe TCP port 22 across {{ scan_networks | join(', ') }}
+      ansible.builtin.command: python3 {{ playbook_dir }}/../scripts/find_robots.py {{ scan_networks | map('quote') | join(' ') }}
+      register: probe
+      changed_when: false
+
+    - name: Add every SSH host as a candidate
+      ansible.builtin.add_host:
+        name: "candidate-{{ item }}"
+        groups: candidates
+        ansible_host: "{{ item }}"
+      loop: "{{ probe.stdout_lines }}"
+      changed_when: false
+
+- name: Ask every SSH host for its hostname
+  hosts: candidates
+  gather_facts: false
+  ignore_unreachable: true           # hosts that refuse the fleet key are reported, not fatal
+  vars:
+    ansible_ssh_common_args: -o ConnectTimeout=5 -o PasswordAuthentication=no
+  tasks:
+    - name: Read the hostname (no Python needed on the host)
+      ansible.builtin.raw: hostname
+      register: robot_name
+      changed_when: false
+      failed_when: false
+
+- name: Record the result
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Sort the answers
+      ansible.builtin.set_fact:
+        found: >-
+          {{ found | default([]) + ([{'name': hostvars[item].robot_name.stdout | trim, 'address': hostvars[item].ansible_host}]
+             if (hostvars[item].robot_name.stdout | default('') | trim) is match('^robotont-[0-9]+$') else []) }}
+        others: >-
+          {{ others | default([]) + ([hostvars[item].ansible_host]
+             if not (hostvars[item].robot_name.stdout | default('') | trim) is match('^robotont-[0-9]+$') else []) }}
+      loop: "{{ groups['candidates'] | default([]) }}"
+
+    - name: Write the scan result for scripts/robots.py
+      ansible.builtin.copy:
+        content: "{{ found | default([]) | to_nice_json }}\n"
+        dest: "{{ playbook_dir }}/../server/state/scan-result.json"
+        mode: "0644"
+      changed_when: false
+
+    - name: Record the robots (server/state/robots.json, moved addresses, Prometheus targets)
+      ansible.builtin.command: python3 {{ playbook_dir }}/../scripts/robots.py scanned {{ playbook_dir }}/../server/state/scan-result.json
+      register: recorded
+      changed_when: "'moved' in recorded.stdout"
+
+    - name: Refresh the robot dropdowns of the other jobs
+      ansible.builtin.command: python3 {{ playbook_dir }}/../server/bootstrap.py dropdowns
+      register: dropdowns
+      changed_when: false
+      failed_when: false          # a run from the command line has no Semaphore to talk to
+
+    - name: Robots
+      ansible.builtin.debug:
+        msg: >-
+          {{ ['Scanned ' ~ (scan_networks | join(', ')) ~ '. Robots (robotont-N.local works where your computer resolves mDNS):']
+             + recorded.stdout_lines
+             + ([('Dropdowns refreshed: reload the page before the next job.')
+                 if dropdowns.rc == 0 else 'Dropdowns not refreshed (no Semaphore API here).']) }}
+
+    - name: Other SSH hosts
+      ansible.builtin.debug:
+        msg: "SSH open but not a robot, or the fleet key was not accepted: {{ others | join(', ') }}"
+      when: others | default([]) | length > 0

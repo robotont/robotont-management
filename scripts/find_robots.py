@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Print the addresses of a network that accept a TCP connection on port 22, one per line.
+"""Print the addresses of one or more networks that accept a TCP connection on port 22, one per line.
 
-Used by playbooks/find_robots.yml ("0. Find robots") as the fallback when robotont-N.local does
-not resolve: plain TCP works from any host and from inside the Semaphore container, where mDNS
-does not. Standard library only (runs inside the Semaphore image).
+Used by playbooks/scan.yml ("0. Scan") and by the rediscovery in "1. Setup Ubuntu": plain TCP
+works from any host and from inside the Semaphore container, where mDNS does not. Standard
+library only (runs inside the Semaphore image).
 
-    find_robots.py 192.168.1.0/24          # at most /22 (1024 addresses), about 2 s per /24
+    find_robots.py 192.168.1.0/24 10.42.0.0/24     # each at most /22 (1024 addresses), about 2 s per /24
 """
 import ipaddress
 import socket
@@ -26,20 +26,29 @@ def ssh_open(address):
         return False
 
 
-def main(argv):
-    if len(argv) != 2:
-        sys.exit("usage: find_robots.py <network, for example 192.168.1.0/24>")
-    try:
-        network = ipaddress.ip_network(argv[1], strict=False)
-    except ValueError as err:
-        sys.exit(f"not a network: {argv[1]} ({err})")
-    if network.num_addresses > MAX_ADDRESSES:
-        sys.exit(f"{network} has {network.num_addresses} addresses; use /22 or smaller")
-    hosts = list(network.hosts()) or [network.network_address]
+def scan(networks):
+    """Addresses with port 22 open, in address order, each once."""
+    hosts, seen = [], set()
+    for spec in networks:
+        network = ipaddress.ip_network(spec, strict=False)
+        if network.num_addresses > MAX_ADDRESSES:
+            sys.exit(f"{network} has {network.num_addresses} addresses; use /22 or smaller")
+        for host in list(network.hosts()) or [network.network_address]:
+            if host not in seen:
+                seen.add(host)
+                hosts.append(host)
     with ThreadPoolExecutor(max_workers=THREADS) as pool:
-        for address, is_open in zip(hosts, pool.map(ssh_open, hosts)):
-            if is_open:
-                print(address)
+        return [str(a) for a, is_open in zip(hosts, pool.map(ssh_open, hosts)) if is_open]
+
+
+def main(argv):
+    if len(argv) < 2:
+        sys.exit("usage: find_robots.py <network, for example 192.168.1.0/24> [network ...]")
+    try:
+        for address in scan(argv[1:]):
+            print(address)
+    except ValueError as err:
+        sys.exit(f"not a network: {err}")
 
 
 if __name__ == "__main__":

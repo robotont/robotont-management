@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""List the IPv4 networks of this machine's interfaces, for the Network dropdown of "0. Find robots".
+"""List the IPv4 networks of this machine's interfaces, the networks "0. Scan" probes.
 
 Run by the compose service "host-networks" with host networking on every `up -d` (Linux: the
 real interfaces; Docker Desktop: the VM's, which are filtered out). Standard library only.
@@ -63,6 +63,10 @@ def networks():
 def main(argv):
     content = json.dumps(networks(), indent=2) + "\n"
     if len(argv) > 1:
+        directory = os.path.dirname(os.path.abspath(argv[1]))
+        if not os.path.isdir(directory):      # server/state: also written by the jobs (uid 1001)
+            os.makedirs(directory)
+            os.chmod(directory, 0o777)
         tmp = argv[1] + ".tmp"
         with open(tmp, "w") as f:
             f.write(content)

@@ -1,56 +1,66 @@
 ---
-# 1. Setup Ubuntu: everything a robot needs on the host before stacks can be deployed, and
-# its enrolment in the fleet. Once per robot; safe to re-run.
+# 1. Setup Ubuntu: everything a robot needs on the host before stacks can be deployed, and its
+# enrolment in the fleet. Once per robot; safe to re-run.
 #
-# Inputs (Semaphore dialog, or -e on the command line):
-#   robot_address    IP or DNS name Ansible reaches the robot at (192.168.1.21, robotont-123.local)
-#   robotont_id      robot number N: hostname robotont-N, ROS_DOMAIN_ID N, hotspot 192.168.200.N
-#   robot_type       "3" (Robotont 3, Intel NUC) or "3lite" (Robotont 3 Lite, Raspberry Pi 5)
-#   robotont_camera  true when the IMX500 AI camera is fitted (Lite only)
-# Wi-Fi values from the Semaphore environment (server/.env) or -e: wifi_hotspot_password (or
-# wifi_pass), wifi_client_ssid, wifi_client_password.
+# Input (Semaphore dialog, or -e on the command line):
+#   robot    "new" (every robot found by "0. Scan" that is not enrolled), "all", or one robot name
+#            (robotont-N). The robots come from server/state/robots.json (the scan) and inventory/robots/.
+# Nothing else to type: the robot number is the N of the hostname set in Raspberry Pi Imager, the
+# type comes from the hardware (arm64 = Robotont 3 Lite, x86_64 = Robotont 3), the IMX500 camera
+# is detected on a Lite robot (override: robotont_camera in the enrolment file, or -e).
+# The robot password (sudo, hotspot) comes from server/.env through Semaphore, or -K and
+# -e robot_password=... on the command line.
 #
 # What it does: SSH and sudo check; on Lite robots the Ubuntu Server prerequisites (updates
-# suite, NetworkManager, BlueZ, avahi, network handover, one reboot); hostname, udev symlinks,
-# device groups, hotspot and lab Wi-Fi profiles (roles/robotont_host); Docker Engine; then
-# writes inventory/robots/robotont-N.yaml. About 5 minutes on a fresh Lite robot.
+# suite, NetworkManager, BlueZ, avahi, network handover, one reboot, after which a robot that got
+# a new DHCP lease is found again on its network); hostname, udev symlinks, device groups, hotspot
+# (roles/robotont_host); Docker Engine; node_exporter; then writes inventory/robots/robotont-N.yaml
+# and refreshes the robot dropdowns in Semaphore. About 5 minutes on a fresh Lite robot.
 #
-# CLI: ansible-playbook playbooks/setup_ubuntu.yml -K -e robot_address=robotont-123.local \
-#        -e robotont_id=123 -e robot_type=3lite -e robotont_camera=false
-- name: Enrol the robot for this run
+# CLI: ansible-playbook playbooks/setup_ubuntu.yml -K -e robot=new -e robot_password=...
+- name: Select the robots
   hosts: localhost
   gather_facts: false
   tasks:
-    - name: Check the inputs
+    - name: Check the input
       ansible.builtin.assert:
         that:
-          - robot_address is defined and robot_address | string | length > 0
-          - robotont_id is defined and robotont_id | string is match('^[1-9][0-9]{0,2}$') and robotont_id | int <= 254
-          - robot_type is defined and robot_type | string in ['3', '3lite']
-          - robotont_camera is defined and robotont_camera | string | lower in ['true', 'false', 'yes', 'no']
-        fail_msg: >-
-          Needed: robot_address, robotont_id (1 to 254), robot_type (3 or 3lite),
-          robotont_camera (true or false).
+          - robot is defined
+          - robot | string is match('^(new|all|robotont-[1-9][0-9]{0,2})$')
+        fail_msg: 'Needed: robot = "new", "all" or a robot name such as robotont-51.'
         quiet: true
 
-    - name: Add the robot to the run-time group "robots"
+    - name: Look the selection up in the scan result and the inventory
+      ansible.builtin.command: >-
+        python3 {{ playbook_dir }}/../scripts/robots.py select setup {{ robot | quote }}
+      register: selection
+      changed_when: false
+
+    - name: Check that the selection is not empty
+      ansible.builtin.assert:
+        that: selection.stdout | from_json | length > 0
+        fail_msg: >-
+          No robot matches "{{ robot }}". Run "0. Scan" first; a new robot must have booted on the
+          network with the hostname robotont-N and the fleet key.
+        quiet: true
+
+    - name: Add the selected robots to the run-time group "robots"
       ansible.builtin.add_host:
-        name: "robotont-{{ robotont_id }}"
-        groups:
-          - robots
-          - "{{ 'robotont_rpi' if robot_type | string == '3lite' else 'robotont_nuc' }}"
-        ansible_host: "{{ robot_address }}"
-        robotont_id: "{{ robotont_id | int }}"
-        robotont_camera: "{{ robotont_camera | bool }}"
+        name: "{{ item.name }}"
+        groups: robots
+        ansible_host: "{{ item.address }}"
+        robotont_id: "{{ item.name | regex_replace('^robotont-', '') | int }}"
+        robotont_enrolled: "{{ item.enrolled }}"
+        robotont_camera_enrolled: "{{ item.camera }}"
+      loop: "{{ selection.stdout | from_json }}"
+      loop_control:
+        label: "{{ item.name }} at {{ item.address }}{{ ' (enrolled)' if item.enrolled else ' (new)' }}"
+      changed_when: false
 
-- name: Check SSH login and sudo
+- name: Check SSH login and sudo, read the hardware
   hosts: robots
-  gather_facts: false
+  gather_facts: true
   tasks:
-    - name: Log in over SSH
-      ansible.builtin.ping:
-      become: false
-
     - name: Run id as root
       ansible.builtin.command: id -un
       become: true
@@ -60,28 +70,108 @@
     - name: Confirm that sudo works
       ansible.builtin.assert:
         that: whoami.stdout == 'root'
-        fail_msg: "Privilege escalation failed: check the sudo credential in Semaphore, or use -K on the command line."
+        fail_msg: "Privilege escalation failed: check ROBOT_PASSWORD in server/.env, or use -K on the command line."
         quiet: true
 
+    - name: Check that the hostname is the robot's name
+      ansible.builtin.assert:
+        that: ansible_facts.hostname == inventory_hostname
+        fail_msg: >-
+          {{ ansible_host }} calls itself {{ ansible_facts.hostname }}, not {{ inventory_hostname }}.
+          Run "0. Scan" again, or set the hostname robotont-N in Raspberry Pi Imager.
+        quiet: true
+
+    # The type decides the group, and the group its variables (inventory/group_vars): a Pi is a
+    # Robotont 3 Lite, an Intel machine a Robotont 3. -e robotont_type=3lite|3 overrides (the test
+    # fleet of x86 VMs, test/fleet/fleet.sh, is set up as Lite robots that way).
+    - name: Put the robot into its type group (group_vars give it robotont_generation and the rest)
+      ansible.builtin.group_by:
+        key: >-
+          {{ 'robotont_rpi' if (robotont_type | default('') == '3lite'
+                                or (robotont_type | default('') != '3' and ansible_facts.architecture == 'aarch64'))
+             else 'robotont_nuc' }}
+      changed_when: false
+
 # Ubuntu Server (no desktop) lacks what the upstream jazzy-rpi playbook assumes. No-op once done.
+# The handover and the reboot that follows may change the robot's address: after each, the
+# robots that were lost are found again by hostname (rediscover.yml).
 - name: Ubuntu Server prerequisites on Lite robots
   hosts: robots
   become: true
+  pre_tasks:
+    # A fresh image runs apt-daily and unattended-upgrades for minutes after the first boot; apt's
+    # own lock_timeout does not cover the lists lock they hold. Wait for both locks, up to 10 min.
+    - name: Wait for the automatic updates of a fresh image to release apt
+      ansible.builtin.shell: >-
+        timeout 600 bash -c 'while fuser /var/lib/apt/lists/lock /var/lib/dpkg/lock-frontend
+        /var/lib/dpkg/lock > /dev/null 2>&1; do sleep 5; done'
+      changed_when: false
   roles:
     - role: robotont_headless
       when: robotont_generation == '3lite' and robotont_headless | default(true) | bool
 
-# What robotont-setup did on the host besides ROS (hostname, udev, groups, Wi-Fi), Docker, and
+- name: Find the robots that changed address at the handover
+  ansible.builtin.import_playbook: rediscover.yml
+
+- name: Reboot after the handover
+  hosts: robots
+  become: true
+  tasks:
+    - name: Reboot so that NetworkManager owns the interfaces from boot
+      ansible.builtin.include_role:
+        name: robotont_headless
+        tasks_from: reboot
+      when:
+        - robotont_generation == '3lite' and robotont_headless | default(true) | bool
+        - netplan_renderer is defined and netplan_renderer.changed
+
+- name: Find the robots that changed address at the reboot
+  ansible.builtin.import_playbook: rediscover.yml
+
+- name: Check the network services after the handover
+  hosts: robots
+  become: true
+  tasks:
+    - name: Verify NetworkManager and avahi
+      ansible.builtin.include_role:
+        name: robotont_headless
+        tasks_from: verify
+      when: robotont_generation == '3lite' and robotont_headless | default(true) | bool
+
+# What robotont-setup did on the host besides ROS (hostname, udev, groups, hotspot), Docker, and
 # node_exporter for the Prometheus in server/compose.yaml (notes/10-monitoring.md).
 - name: Host configuration, Docker Engine and node_exporter
   hosts: robots
   become: true
+  pre_tasks:
+    # A fresh image runs apt-daily and unattended-upgrades for minutes after the first boot; apt's
+    # own lock_timeout does not cover the lists lock they hold. Wait for both locks, up to 10 min.
+    - name: Wait for the automatic updates of a fresh image to release apt
+      ansible.builtin.shell: >-
+        timeout 600 bash -c 'while fuser /var/lib/apt/lists/lock /var/lib/dpkg/lock-frontend
+        /var/lib/dpkg/lock > /dev/null 2>&1; do sleep 5; done'
+      changed_when: false
+    # The IMX500 AI camera shows up as an I2C device or a video node called imx500 once its
+    # overlay is loaded. An enrolled robot keeps the value of its enrolment file (editable there);
+    # -e robotont_camera=true|false wins over both.
+    - name: Look for the IMX500 camera
+      ansible.builtin.shell: grep -qis imx500 /sys/bus/i2c/devices/*/name /sys/class/video4linux/*/name /proc/device-tree/*/compatible 2>/dev/null
+      register: camera_probe
+      changed_when: false
+      failed_when: false
+      when: robotont_generation == '3lite'
+
+    - name: Decide the camera flag (an extra variable -e robotont_camera=... wins by precedence)
+      ansible.builtin.set_fact:
+        robotont_camera: >-
+          {{ robotont_camera_enrolled | bool if robotont_enrolled | bool
+             else (robotont_generation == '3lite' and camera_probe.rc | default(1) == 0) }}
   roles:
     - robotont_host
     - docker
     - monitoring
 
-- name: Record the robot in the inventory
+- name: Record the robots in the inventory
   hosts: robots
   gather_facts: false
   vars:
@@ -93,7 +183,7 @@
         dest: "{{ robot_file }}"
         mode: "0644"
         content: |
-          # Enrolled by "1. Setup Ubuntu" on {{ '%Y-%m-%d' | strftime }}.
+          # Enrolled by "1. Setup Ubuntu" on {{ '%Y-%m-%d' | strftime }}. "0. Scan" updates the address.
           # Delete this file to remove the robot from the fleet.
           {{ 'robotont_rpi' if robotont_generation == '3lite' else 'robotont_nuc' }}:
             hosts:
@@ -102,17 +192,29 @@
                 robotont_id: {{ robotont_id }}
                 robotont_camera: {{ robotont_camera | bool | string | lower }}
       delegate_to: localhost
+      throttle: 1
 
     # Prometheus (server/compose.yaml) scrapes the robots listed in server/prometheus/targets/,
     # rendered from inventory/robots/ so that the inventory stays the only list of robots.
     - name: Refresh the Prometheus targets from the inventory
       ansible.builtin.command: python3 {{ playbook_dir }}/../scripts/prometheus_targets.py
       delegate_to: localhost
+      run_once: true
       register: prometheus_targets
       changed_when: "'unchanged' not in prometheus_targets.stdout"
+
+    - name: Refresh the robot dropdowns of the other jobs
+      ansible.builtin.command: python3 {{ playbook_dir }}/../server/bootstrap.py dropdowns
+      delegate_to: localhost
+      run_once: true
+      changed_when: false
+      failed_when: false          # a run from the command line has no Semaphore to talk to
 
     - name: Next step
       ansible.builtin.debug:
         msg: >-
-          {{ inventory_hostname }} enrolled at {{ ansible_host }}.
-          Next: 2. Deploy with Robot number {{ robotont_id }}.
+          {{ inventory_hostname }} ({{ 'Robotont 3 Lite' if robotont_generation == '3lite' else 'Robotont 3' }},
+          camera {{ 'yes' if robotont_camera | bool else 'no' }}) enrolled at {{ ansible_host }}.
+          {{ 'Hotspot robotont-' ~ robotont_id ~ ' written.' if (robot_password | default(wifi_pass | default(''))) | length >= 8
+             else 'No hotspot: the robot password is shorter than 8 characters (WPA2 minimum).' }}
+          Next: 2. Deploy (reload the page: the dropdown now lists this robot).

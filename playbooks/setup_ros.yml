@@ -1,17 +1,16 @@
 ---
 # 2. Setup ROS: the upstream robotont-setup run, unchanged, on ONE enrolled robot.
 #
-# Input: robotont_id, the Robot number of a robot enrolled by "1. Setup Ubuntu".
+# Input: robot, the name (robotont-N) of ONE robot enrolled by "1. Setup Ubuntu".
 #   Robotont 3 (NUC):              external/robotont-setup      branch jazzy-devel-veiko
 #   Robotont 3 Lite (Raspberry Pi): external/robotont-setup-rpi  branch jazzy-rpi + patches/
 #
 # Every run: apt upgrade, ROS 2 Jazzy, workspace wipe and full colcon build, hostname robotont-N,
 # Wi-Fi hotspot robotont-N, robotont.service, then a reboot. 20 to 60 minutes; run it over Ethernet.
-# Needs (Semaphore environment or -e): NUC wifi_pass; Lite wifi_hotspot_password, wifi_client_ssid,
-# wifi_client_password. Sudo password: Semaphore credential, or -K on the command line.
+# Needs (Semaphore environment or -e): wifi_pass, the hotspot password (the robot password).
+# Sudo password: Semaphore credential, or -K on the command line.
 #
-# CLI: ansible-playbook playbooks/setup_ros.yml -K -e robotont_id=123 \
-#        -e wifi_hotspot_password=... -e wifi_client_ssid=... -e wifi_client_password=...
+# CLI: ansible-playbook playbooks/setup_ros.yml -K -e robot=robotont-123 -e wifi_pass=...
 - name: Select the robot
   hosts: localhost
   gather_facts: false
@@ -19,16 +18,16 @@
     - name: Check that the robot is enrolled
       ansible.builtin.assert:
         that:
-          - robotont_id is defined
-          - ('robotont-' ~ robotont_id) in groups['all']
-        fail_msg: "robotont-{{ robotont_id | default('?') }} is not in the inventory. Run 1. Setup Ubuntu first."
+          - robot is defined
+          - robot in groups['all']
+        fail_msg: "{{ robot | default('?') }} is not in the inventory. Run 1. Setup Ubuntu first (one robot, not all)."
         quiet: true
 
     # The upstream playbooks target the group "robots", which is empty on disk. Only the selected
     # robot is put into it, so an upstream run can never touch the rest of the fleet.
     - name: Put only this robot into the group the upstream playbooks target
       ansible.builtin.add_host:
-        name: "robotont-{{ robotont_id }}"
+        name: "{{ robot }}"
         groups: robots
 
 - name: Check the variables the upstream playbook needs
