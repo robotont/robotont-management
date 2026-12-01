@@ -55,7 +55,7 @@ else
 fi
 
 # 5. Python: compile only (the scripts are standard-library only)
-run "py_compile" python3 -m py_compile server/bootstrap.py scripts/*.py robot/bin/robotont-metrics
+run "py_compile" python3 -m py_compile server/bootstrap.py server/gui/app.py scripts/*.py robot/bin/robotont-metrics
 
 # 6. JSON files (Semaphore templates, Grafana dashboards)
 run "json" python3 -c 'import json,sys

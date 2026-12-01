@@ -122,8 +122,9 @@ cp server/.env.example server/.env        # put the peko password in
 docker compose -f server/compose.yaml up -d
 ```
 
-Open http://localhost:3000 for the jobs and http://localhost:3001 for the dashboard. Run the
-same `up -d` command again after you change `server/.env` or add a stack.
+Open http://localhost:3002 for the fleet page, http://localhost:3000 for the same jobs in
+Semaphore, and http://localhost:3001 for the dashboard. Run the same `up -d` command again
+after you change `server/.env` or add a stack.
 
 ## Add a robot
 
@@ -198,11 +199,20 @@ repository under `robot/stacks/`.
 
 ### Without a job
 
-- **Remove a robot**: delete its file under `inventory/robots/` and run `up -d`.
+- **Remove a robot**: "forget" in its row on the fleet page, or delete its file under
+  `inventory/robots/` and run `up -d`. The robot itself is not touched; a scan lists it again as new.
 - **Bring in an old robot** with ROS installed on it: its hostname must be `robotont-N`; then
   "0. Scan", "1. Setup Ubuntu", "2. Deploy". Its ROS stays usable as the stack `host`.
 - **Change the camera flag** of a robot: edit `robotont_camera` in its file under
   `inventory/robots/` and run "1. Setup Ubuntu" again.
+
+## The fleet page
+
+http://localhost:3002 is one page with everything the jobs need: the robots with their state,
+checkboxes, a Scan button, the four actions on the ticked robots, and the runs with their log.
+It runs the same playbooks as Semaphore, on several robots at once when several are ticked. The
+"Robot password for this run" field on Setup is for a robot imaged with another password; it
+is used for that run only. Semaphore stays available for the same jobs with its own dialogs.
 
 ## The dashboard
 

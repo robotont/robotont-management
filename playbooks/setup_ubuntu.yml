@@ -3,8 +3,9 @@
 # enrolment in the fleet. Once per robot; safe to re-run.
 #
 # Input (Semaphore dialog, or -e on the command line):
-#   robot    "new" (every robot found by "0. Scan" that is not enrolled), "all", or one robot name
-#            (robotont-N). The robots come from server/state/robots.json (the scan) and inventory/robots/.
+#   robot    "new" (every robot found by "0. Scan" that is not enrolled), "all", one robot name
+#            (robotont-N), or names separated by commas. The robots come from server/state/robots.json
+#            (the scan) and inventory/robots/.
 # Nothing else to type: the robot number is the N of the hostname set in Raspberry Pi Imager, the
 # type comes from the hardware (arm64 = Robotont 3 Lite, x86_64 = Robotont 3), the IMX500 camera
 # is detected on a Lite robot (override: robotont_camera in the enrolment file, or -e).
@@ -26,8 +27,8 @@
       ansible.builtin.assert:
         that:
           - robot is defined
-          - robot | string is match('^(new|all|robotont-[1-9][0-9]{0,2})$')
-        fail_msg: 'Needed: robot = "new", "all" or a robot name such as robotont-51.'
+          - robot | string is match('^(new|all|robotont-[1-9][0-9]{0,2}(,robotont-[1-9][0-9]{0,2})*)$')
+        fail_msg: 'Needed: robot = "new", "all", a robot name such as robotont-51, or names separated by commas.'
         quiet: true
 
     - name: Look the selection up in the scan result and the inventory

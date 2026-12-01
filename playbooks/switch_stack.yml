@@ -1,6 +1,6 @@
 ---
 # 3. Switch stack: activate a stack on the selected robots with the container runtime (notes/07).
-#   Inputs: robot ("all" or robotont-N), stack (a directory under robot/stacks)
+#   Inputs: robot ("all", robotont-N, or names separated by commas), stack (a directory under robot/stacks)
 #   CLI:    ansible-playbook playbooks/switch_stack.yml -K -e robot=robotont-123 -e stack=driver
 - name: Select the robots
   hosts: localhost
@@ -10,7 +10,7 @@
       ansible.builtin.assert:
         that:
           - robot is defined
-          - robot == 'all' or robot in groups['all']
+          - robot == 'all' or (robot | split(',') | difference(groups['all']) | length == 0)
           - stack is defined
           - stack is match('^[a-z0-9][a-z0-9-]{0,62}$')
         fail_msg: >-
@@ -18,7 +18,7 @@
         quiet: true
 
 - name: Switch the Robotont stack
-  hosts: "{{ 'robotont_rpi:robotont_nuc' if robot | default('') == 'all' else robot | default('none') }}"
+  hosts: "{{ 'robotont_rpi:robotont_nuc' if robot | default('') == 'all' else robot | default('none') | replace(',', ':') }}"
   become: true
   vars:
     stack_wait_seconds: 60

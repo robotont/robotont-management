@@ -72,6 +72,31 @@ services:
       - "${ROBOT_SSH_KEY_FILE:-${HOME}/.ssh/id_ed25519}:/run/secrets/robot_ssh_key:ro"
     entrypoint: ["python3", "/bootstrap/bootstrap.py"]
 
+  # ansible-gui (server/gui): one page with the robot table, checkboxes, the four actions and the
+  # runs with their log, on the same playbooks. Port 3002. Runs as root like the bootstrap, for the
+  # 0600 SSH key; what it writes into the repository is given back to the owner.
+  gui:
+    image: semaphoreui/semaphore:v2.19.14
+    container_name: robotont-gui
+    restart: unless-stopped
+    depends_on:
+      - prometheus
+    user: "0:0"
+    ports:
+      - "${SEMAPHORE_BIND:-127.0.0.1}:3002:3002"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      REPO_PATH: /repositories/robotont-management
+      PROMETHEUS_URL: http://prometheus:9090
+      TZ: Europe/Tallinn
+      SEMAPHORE_URL: http://semaphore:3000           # the scan refreshes Semaphore's dropdowns
+    volumes:
+      - ..:/repositories/robotont-management
+      - "${ROBOT_SSH_KEY_FILE:-${HOME}/.ssh/id_ed25519}:/run/secrets/robot_ssh_key:ro"
+    entrypoint: ["python3", "/repositories/robotont-management/server/gui/app.py"]
+
   # Writes server/state/networks.json, the IPv4 networks of this machine's interfaces, which
   # "0. Scan" probes (scripts/robots.py networks). Host networking is what makes the
   # interfaces visible; on Docker Desktop that is the VM, whose network the script filters out, so

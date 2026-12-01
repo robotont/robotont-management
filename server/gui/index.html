@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Robotont fleet</title>
+<style>
+  :root { --bg: #f6f8fa; --card: #fff; --fg: #1f2328; --muted: #636c76; --line: #d0d7de; --accent: #0969da; --ok: #1a7f37; --okbg: #dafbe1; --bad: #cf222e; --badbg: #ffebe9; --run: #9a6700; --runbg: #fff8c5; --neutral: #eaeef2; --logbg: #0d1117; --logfg: #e6edf3; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #0d1117; --card: #161b22; --fg: #e6edf3; --muted: #8b949e; --line: #30363d; --accent: #4493f8; --ok: #3fb950; --okbg: #12261e; --bad: #f85149; --badbg: #2d1215; --run: #d29922; --runbg: #2a2211; --neutral: #21262d; --logbg: #010409; --logfg: #e6edf3; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 -apple-system, "Segoe UI", system-ui, sans-serif; background: var(--bg); color: var(--fg); }
+  header { display: flex; align-items: center; gap: 14px; padding: 10px 20px; background: var(--card); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 2; }
+  header h1 { font-size: 16px; margin: 0 8px 0 0; }
+  header .links { margin-left: auto; display: flex; gap: 14px; } header a { color: var(--muted); text-decoration: none; font-size: 13px; }
+  main { max-width: 1240px; margin: 0 auto; padding: 18px 20px; display: grid; gap: 18px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
+  .card > .head { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+  .card > .head h2 { font-size: 14px; margin: 0; } .card > .head .static { color: var(--muted); font-size: 12px; }
+  .card > .head .spacer { flex: 1; }
+  table { width: 100%; border-collapse: collapse; } th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; vertical-align: middle; }
+  th { color: var(--muted); font-weight: 500; font-size: 12px; } tr:last-child td { border-bottom: 0; }
+  tbody tr:hover { background: var(--bg); }
+  .muted { color: var(--muted); } .small { font-size: 12px; }
+  /* badges: the live/static vocabulary */
+  .badge { display: inline-flex; align-items: center; gap: 5px; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 500; line-height: 18px; border: 1px solid transparent; }
+  .badge.ok { color: var(--ok); background: var(--okbg); } .badge.bad { color: var(--bad); background: var(--badbg); }
+  .badge.run { color: var(--run); background: var(--runbg); } .badge.neutral { color: var(--muted); background: var(--neutral); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; display: inline-block; }
+  .dot.live { animation: pulse 1.2s ease-in-out infinite; } @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .25; } }
+  .spin { width: 12px; height: 12px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; display: inline-block; animation: rot .8s linear infinite; } @keyframes rot { to { transform: rotate(360deg); } }
+  svg.i { width: 14px; height: 14px; fill: currentColor; vertical-align: -2px; }
+  /* buttons */
+  button { font: inherit; display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--card); color: var(--fg); cursor: pointer; }
+  button:hover:not(:disabled) { background: var(--bg); } button:disabled { opacity: .45; cursor: not-allowed; }
+  button.primary { background: var(--ok); border-color: var(--ok); color: #fff; } button.primary:hover:not(:disabled) { background: #1a7f37; filter: brightness(1.1); }
+  button.danger { color: var(--bad); } button.link { border: 0; background: none; color: var(--accent); padding: 0; }
+  input, select { font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--fg); }
+  input::placeholder { color: var(--muted); }
+  /* jobs */
+  .job { display: grid; grid-template-columns: 220px 1fr auto; gap: 14px; align-items: center; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+  .job:last-child { border-bottom: 0; } .job .name { font-weight: 600; } .job .desc { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .job .fields { display: flex; gap: 10px; flex-wrap: wrap; } .job label { display: grid; gap: 2px; font-size: 11px; color: var(--muted); } .job label input, .job label select { min-width: 150px; }
+  .job .last { display: flex; align-items: center; gap: 10px; justify-content: flex-end; min-width: 220px; }
+  /* runs */
+  .runs tr { cursor: pointer; } .runs tr.sel { background: var(--bg); box-shadow: inset 3px 0 0 var(--accent); }
+  .log { margin: 0; padding: 12px 14px; background: var(--logbg); color: var(--logfg); font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; max-height: 460px; overflow: auto; border-radius: 0 0 8px 8px; }
+  .logbar { display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); font-size: 12px; }
+  .toast { color: var(--bad); font-size: 13px; }
+  @media (max-width: 860px) { .job { grid-template-columns: 1fr; } .job .last { justify-content: flex-start; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Robotont fleet</h1>
+  <span id="global" class="badge neutral"><span class="dot"></span>idle</span>
+  <span class="links"><a href="http://localhost:3001" target="_blank">Dashboard</a><a href="http://localhost:3000" target="_blank">Semaphore</a></span>
+</header>
+<main>
+  <section class="card">
+    <div class="head">
+      <h2>Robots</h2>
+      <span class="static" id="scanned">no scan yet</span>
+      <span class="spacer"></span>
+      <input id="network" placeholder="network, optional (192.168.1.0/24)" style="width:260px" class="small">
+      <button class="primary" id="scan" title="Find the robots on the network">▶ Scan</button>
+    </div>
+    <table id="robots">
+      <thead><tr><th style="width:28px"><input type="checkbox" id="all" title="tick all"></th><th>robot</th><th>address</th><th>setup</th><th>type</th><th>status</th><th>stack</th><th>last seen</th><th></th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <div class="head" style="border-top:1px solid var(--line);border-bottom:0">
+      <button class="small" id="selnew">tick new</button><button class="small" id="selenrolled">tick enrolled</button><button class="small" id="selnone">untick</button>
+      <span class="muted small" id="count"></span>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="head"><h2>Jobs</h2><span class="static">run on the ticked robots</span><span class="spacer"></span><span class="toast" id="msg"></span></div>
+    <div id="jobs"></div>
+  </section>
+
+  <section class="card">
+    <div class="head"><h2>Runs</h2><span class="static" id="runsinfo"></span></div>
+    <table class="runs" id="runs"><thead><tr><th style="width:120px">status</th><th>job</th><th>robots</th><th>started</th><th>duration</th></tr></thead><tbody></tbody></table>
+    <div class="logbar" id="logbar" style="display:none">
+      <span id="logstate"></span><span class="muted" id="logid"></span><span class="spacer" style="flex:1"></span>
+      <button class="danger small" id="stop" style="display:none">■ Stop</button>
+    </div>
+    <pre class="log" id="log" style="display:none"></pre>
+  </section>
+</main>
+<script>
+const JOBS = [
+  {key: "setup", name: "1. Setup Ubuntu", desc: "prepare the OS and enrol; about 5 min per robot, in parallel",
+   fields: [["robotont_type", "type", "select", [["auto", "auto (from the hardware)"], ["3lite", "force Robotont 3 Lite"], ["3", "force Robotont 3"]]], ["password_override", "password for this run (optional)", "password", ""]]},
+  {key: "deploy", name: "2. Deploy", desc: "stacks, tools, service; pulls the images",
+   fields: [["robotont_pull_images", "pull images", "select", [["true", "yes"], ["false", "no"]]], ["robotont_build_fallback", "build on the robot if no image", "select", [["true", "yes (15–40 min)"], ["false", "no"]]]]},
+  {key: "switch", name: "3. Switch stack", desc: "stop the active stack, start another", fields: [["stack", "stack", "stacks", null]]},
+  {key: "run_image", name: "4. Run image", desc: "any container image as a stack",
+   fields: [["image", "image", "text", "traefik/whoami:v1.11.0"], ["stack", "name (optional)", "text", ""], ["command", "command (optional)", "text", ""], ["hardware", "hardware", "select", [["no", "no"], ["yes", "mainboard, lidar, gamepad"]]]]},
+];
+const ICON = {play: '<svg class="i" viewBox="0 0 16 16"><path d="M4 2.5v11l9-5.5z"/></svg>', ok: '<svg class="i" viewBox="0 0 16 16"><path d="M13.8 4.2 6.5 11.5 2.2 7.2l1.1-1.1 3.2 3.2 6.2-6.2z"/></svg>', bad: '<svg class="i" viewBox="0 0 16 16"><path d="M12.6 4.5 9.1 8l3.5 3.5-1.1 1.1L8 9.1l-3.5 3.5-1.1-1.1L6.9 8 3.4 4.5l1.1-1.1L8 6.9l3.5-3.5z"/></svg>', stop: '<svg class="i" viewBox="0 0 16 16"><rect x="3" y="3" width="10" height="10" rx="1"/></svg>'};
+let robots = [], stacks = [], runs = [], selectedRun = null, logOffset = 0, logTimer = null, refreshTimer = null;
+const $ = s => document.querySelector(s);
+const api = (p, o) => fetch(p, o).then(r => r.json());
+const badge = (st, text) => st === "running" ? `<span class="badge run"><span class="spin"></span>${text || "running"}</span>`
+  : st === "success" ? `<span class="badge ok">${ICON.ok}${text || "passed"}</span>`
+  : st === "failed" ? `<span class="badge bad">${ICON.bad}${text || "failed"}</span>`
+  : `<span class="badge neutral">${ICON.stop}${text || st}</span>`;
+const pad = n => String(n).padStart(2, "0");
+const ago = iso => { if (!iso) return ""; const d = (Date.now() - new Date(iso)) / 1000; return d < 60 ? "just now" : d < 3600 ? Math.round(d / 60) + " min ago" : d < 86400 ? Math.round(d / 3600) + " h ago" : Math.round(d / 86400) + " d ago"; };
+const hhmm = iso => { if (!iso) return ""; const d = new Date(iso); return pad(d.getHours()) + ":" + pad(d.getMinutes()); };
+const hhmmss = iso => { if (!iso) return ""; const d = new Date(iso); return hhmm(iso) + ":" + pad(d.getSeconds()); };
+const dayTime = iso => { if (!iso) return ""; const d = new Date(iso); return pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + " " + hhmm(iso); };
+const dur = (a, b) => { if (!a) return ""; const s = Math.max(0, Math.round(((b ? new Date(b) : Date.now()) - new Date(a)) / 1000)); return s < 60 ? s + "s" : Math.floor(s / 60) + "m " + (s % 60) + "s"; };
+
+async function loadRobots() {
+  robots = await api("/api/robots");
+  const keep = new Set(ticked()), tb = $("#robots tbody"); tb.innerHTML = "";
+  let lastScan = "";
+  for (const r of robots) {
+    if (r.seen > lastScan) lastScan = r.seen;
+    const status = r.online === null ? '<span class="badge neutral">not monitored</span>' : r.online ? '<span class="badge ok"><span class="dot live"></span>online</span>' : '<span class="badge bad"><span class="dot"></span>offline</span>';
+    const setup = r.enrolled ? '<span class="badge ok">enrolled</span>' : '<span class="badge neutral">new</span>';
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td><input type="checkbox" value="${r.name}" ${keep.has(r.name) ? "checked" : ""}></td><td><b>${r.name}</b></td><td class="muted">${r.address}</td><td>${setup}</td><td class="muted">${r.generation === "?" ? "" : r.generation}</td><td>${status}</td><td>${r.stack || '<span class="muted">–</span>'}</td><td class="muted" title="${r.last_seen || r.seen}">${r.last_seen ? ago(r.last_seen) : (r.seen ? "scan " + hhmm(r.seen) : "")}</td><td><button class="link small" data-forget="${r.name}" title="remove ${r.name} from the fleet (the robot itself is not touched)">forget</button></td>`;
+    tr.querySelector("[data-forget]").onclick = () => forget(r.name);
+    tb.appendChild(tr);
+  }
+  $("#scanned").textContent = lastScan ? `scan results from ${lastScan.slice(0, 16).replace("T", " ")}` : "no scan yet";
+  count();
+}
+function ticked() { return [...document.querySelectorAll("#robots tbody input:checked")].map(i => i.value); }
+function count() { $("#count").textContent = `${ticked().length} of ${robots.length} ticked`; renderJobs(); }
+function tick(pred) { document.querySelectorAll("#robots tbody input").forEach(i => { i.checked = pred(robots.find(r => r.name === i.value)); }); count(); }
+$("#all").onchange = e => tick(() => e.target.checked);
+$("#selnew").onclick = () => tick(r => !r.enrolled);
+$("#selenrolled").onclick = () => tick(r => r.enrolled);
+$("#selnone").onclick = () => tick(() => false);
+$("#robots").addEventListener("change", count);
+
+function lastRun(key) { return runs.find(m => m.job === key); }
+function renderJobs() {
+  const box = $("#jobs"); const values = {};
+  for (const el of box.querySelectorAll("input, select")) values[el.dataset.job + "." + el.name] = el.value;
+  box.innerHTML = "";
+  for (const j of JOBS) {
+    const row = document.createElement("div"); row.className = "job";
+    const fields = document.createElement("div"); fields.className = "fields";
+    for (const [name, label, kind, extra] of j.fields) {
+      const l = document.createElement("label"); l.innerHTML = `<span>${label}</span>`;
+      let el;
+      if (kind === "select" || kind === "stacks") { el = document.createElement("select"); for (const [v, t] of (kind === "stacks" ? stacks.map(s => [s, s]) : extra)) { const o = document.createElement("option"); o.value = v; o.textContent = t; el.appendChild(o); } }
+      else { el = document.createElement("input"); el.type = kind; el.placeholder = extra || ""; }
+      el.name = name; el.dataset.job = j.key; if (values[j.key + "." + name] !== undefined) el.value = values[j.key + "." + name];
+      l.appendChild(el); fields.appendChild(l);
+    }
+    const last = lastRun(j.key), running = last && last.status === "running", n = ticked().length;
+    const lastHtml = last ? `<span class="link" style="cursor:pointer" data-run="${last.id}">${badge(last.status)}</span><span class="muted small" title="${last.started}">${running ? dur(last.started) : hhmm(last.started) + " · " + (last.robots.length || "–") + " robot" + (last.robots.length === 1 ? "" : "s")}</span>` : '<span class="muted small">never run</span>';
+    row.innerHTML = `<div><div class="name">${j.name}</div><div class="desc">${j.desc}</div></div>`;
+    row.appendChild(fields);
+    const right = document.createElement("div"); right.className = "last";
+    right.innerHTML = lastHtml + `<button class="primary" data-job="${j.key}" ${running || n === 0 ? "disabled" : ""} title="${n === 0 ? "tick at least one robot" : running ? "a run of this job is in progress" : "run on " + n + " robot" + (n === 1 ? "" : "s")}">${ICON.play} Run</button>`;
+    row.appendChild(right);
+    right.querySelector("button").onclick = () => runJob(j);
+    const lk = right.querySelector("[data-run]"); if (lk) lk.onclick = () => selectRun(lk.dataset.run);
+    box.appendChild(row);
+  }
+  const s = lastRun("scan"), scanning = s && s.status === "running";
+  $("#scan").disabled = !!scanning; $("#scan").innerHTML = scanning ? '<span class="spin"></span> scanning' : `${ICON.play} Scan`;
+  const n = runs.filter(m => m.status === "running").length;
+  $("#global").className = "badge " + (n ? "run" : "neutral"); $("#global").innerHTML = n ? `<span class="spin"></span>${n} running` : '<span class="dot"></span>idle';
+}
+async function runJob(j) {
+  const options = {}; let pw = "";
+  for (const el of $("#jobs").querySelectorAll(`[data-job="${j.key}"]`)) { if (el.name === "password_override") pw = el.value; else if (el.value !== "") options[el.name] = el.value; }
+  if (j.key === "setup" && options.robotont_type === "auto") delete options.robotont_type;
+  await start(j.key, ticked(), options, pw);
+}
+async function forget(name) {
+  if (!confirm(`Forget ${name}? Its enrolment and scan entry are removed; the robot itself is not touched. A new scan lists it again as new.`)) return;
+  const r = await api("/api/forget", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({robot: name})});
+  $("#msg").textContent = r.error || (r.lines || []).join(" ");
+  loadRobots();
+}
+$("#scan").onclick = () => start("scan", [], $("#network").value ? {network: $("#network").value} : {}, "");
+async function start(job, selected, options, pw) {
+  $("#msg").textContent = "";
+  const r = await api("/api/run", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({job, robots: selected, options, password_override: pw})});
+  if (r.error) { $("#msg").textContent = r.error; return; }
+  await loadRuns(); selectRun(r.id);
+}
+async function loadRuns() {
+  runs = await api("/api/runs"); const tb = $("#runs tbody"); tb.innerHTML = "";
+  for (const m of runs) {
+    const tr = document.createElement("tr"); tr.dataset.id = m.id; tr.className = m.id === selectedRun ? "sel" : "";
+    tr.innerHTML = `<td>${badge(m.status)}</td><td>${m.title}</td><td class="muted">${m.robots.join(", ") || "–"}</td><td class="muted" title="${m.started}">${dayTime(m.started)}</td><td class="muted">${dur(m.started, m.ended)}</td>`;
+    tr.onclick = () => selectRun(m.id); tb.appendChild(tr);
+  }
+  $("#runsinfo").textContent = runs.length ? `${runs.length} kept, newest first` : "nothing has run yet";
+  renderJobs();
+  clearTimeout(refreshTimer);
+  if (runs.some(m => m.status === "running")) refreshTimer = setTimeout(() => { loadRuns(); loadRobots(); }, 5000);
+}
+function selectRun(id) {
+  selectedRun = id; logOffset = 0; $("#log").textContent = ""; $("#log").style.display = ""; $("#logbar").style.display = "";
+  document.querySelectorAll("#runs tr").forEach(tr => tr.className = tr.dataset.id === id ? "sel" : "");
+  $("#logid").textContent = id; clearTimeout(logTimer); pollLog();
+}
+async function pollLog() {
+  if (!selectedRun) return;
+  const r = await api(`/api/runs/${selectedRun}/log?offset=${logOffset}`);
+  if (r.text) { const atEnd = $("#log").scrollHeight - $("#log").scrollTop - $("#log").clientHeight < 40; $("#log").textContent += r.text; logOffset = r.offset; if (atEnd) $("#log").scrollTop = $("#log").scrollHeight; }
+  if (r.status !== "running") { await loadRuns(); loadRobots(); }     // the run list carries the end time
+  const m = runs.find(x => x.id === selectedRun) || {};
+  $("#logstate").innerHTML = r.status === "running" ? '<span class="badge run"><span class="dot live"></span>live</span>' : `${badge(r.status)} <span class="muted">finished ${hhmmss(m.ended)} · ${dur(m.started, m.ended)}</span>`;
+  $("#stop").style.display = r.status === "running" ? "" : "none";
+  if (r.status === "running") logTimer = setTimeout(pollLog, 1000);
+}
+$("#stop").onclick = () => selectedRun && api(`/api/runs/${selectedRun}/stop`, {method: "POST"});
+(async () => { stacks = await api("/api/stacks"); await loadRobots(); await loadRuns(); setInterval(loadRobots, 30000); })();
+</script>
+</body>
+</html>

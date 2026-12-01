@@ -11,8 +11,10 @@
                                        prints the list
     robots.py select setup|enrolled SELECTION
                                        JSON list of the robots a job runs on: SELECTION is "new"
-                                       (found by the scan, not enrolled), "all", or a robot name
+                                       (found by the scan, not enrolled), "all", a robot name, or
+                                       names separated by commas
     robots.py choices setup|enrolled   JSON dropdown entries for Semaphore ([{name, value}])
+    robots.py forget NAME              remove a robot: enrolment file, scan entry, Prometheus targets
 """
 import glob
 import ipaddress
@@ -128,6 +130,24 @@ def scanned(found):
     return lines
 
 
+def forget(name):
+    """Remove a robot from the fleet: its enrolment file, its scan entry, the Prometheus targets."""
+    if not robot_number(name):
+        raise SystemExit(f"not a robot name: {name}")
+    lines = []
+    path = os.path.join(ROBOTS_DIR, name + ".yaml")
+    if os.path.exists(path):
+        os.remove(path)
+        lines.append(f"  {name}: enrolment file removed")
+    found = discovered()
+    if name in found:
+        del found[name]
+        write_atomic(DISCOVERED_FILE, json.dumps(found, indent=2) + "\n")
+        lines.append(f"  {name}: removed from the scan result (a new scan lists it again)")
+    subprocess.run(["python3", os.path.join(ROOT, "scripts", "prometheus_targets.py")], check=False)
+    return lines or [f"  {name}: was not known"]
+
+
 def select(kind, selection):
     """The robots a job runs on, as [{name, address, enrolled, generation, camera}]."""
     known, found = enrolled(), discovered()
@@ -143,7 +163,7 @@ def select(kind, selection):
     elif selection == "new":
         names = [n for n, r in pool.items() if not r["enrolled"]]
     else:
-        names = [selection] if selection in pool else []
+        names = [n for n in selection.split(",") if n in pool]
     return [{"name": n, "address": pool[n]["address"], "enrolled": pool[n]["enrolled"],
              "generation": pool[n]["generation"], "camera": pool[n]["camera"]}
             for n in sorted(names, key=lambda n: robot_number(n) or 999)]
@@ -183,6 +203,8 @@ def main(argv):
         print(json.dumps(select(argv[1], argv[2])))
     elif argv[:1] == ["choices"] and len(argv) == 2 and argv[1] in ("setup", "enrolled"):
         print(json.dumps(choices(argv[1]), indent=2))
+    elif argv[:1] == ["forget"] and len(argv) == 2:
+        print("\n".join(forget(argv[1])))
     else:
         sys.exit(__doc__)
 

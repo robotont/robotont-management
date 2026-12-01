@@ -6,7 +6,7 @@
 # restarts robotont.service. Nothing is written to the repository. Back to the standard bringup
 # with "3. Switch stack" driver; a generated stack is re-activated by running this again.
 #
-#   Inputs: robot ("all" or robotont-N), image (reference, e.g. traefik/whoami:v1.11.0 or
+#   Inputs: robot ("all", robotont-N, or names separated by commas), image (reference, e.g. traefik/whoami:v1.11.0 or
 #           ghcr.io/org/app:tag), stack (Name, optional: default from the image),
 #           command (optional: overrides the image command), hardware (no/yes: /dev and the
 #           device cgroup rules, declares mainboard,lidar,gamepad)
@@ -19,7 +19,7 @@
       ansible.builtin.assert:
         that:
           - robot is defined
-          - robot == 'all' or robot in groups['all']
+          - robot == 'all' or (robot | split(',') | difference(groups['all']) | length == 0)
           - image is defined
           - image | string is match('^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,254}$')
         fail_msg: >-
@@ -59,7 +59,7 @@
         groups: robots
         stack: "{{ stack }}"
         hardware: "{{ hardware }}"
-      loop: "{{ (groups['robotont_rpi'] + groups['robotont_nuc']) if robot == 'all' else [robot] }}"
+      loop: "{{ (groups['robotont_rpi'] + groups['robotont_nuc']) if robot == 'all' else robot | split(',') }}"
 
 - name: Run the image on the robot
   hosts: robots
