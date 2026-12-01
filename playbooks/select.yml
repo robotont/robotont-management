@@ -70,16 +70,20 @@
     named: "{{ (robots | default('') | trim | length > 0) or (robot | default('all') != 'all') }}"
     must_be_set_up: "{{ require_setup | default(false) | bool }}"
   tasks:
+    # A robot that accepts the connection but never answers (thrashing, half-dead) would hang the
+    # whole job: the first contact gets a minute, then the robot is reported and the rest go on.
     - name: Look for /etc/robotont/facts.json
       ansible.builtin.stat:
         path: /etc/robotont/facts.json
       register: facts_file
+      timeout: 60
 
     - name: Read it
       ansible.builtin.slurp:
         src: /etc/robotont/facts.json
       register: facts_raw
       when: facts_file.stat.exists
+      timeout: 60
 
     - name: Keep the type and the camera flag
       ansible.builtin.set_fact:

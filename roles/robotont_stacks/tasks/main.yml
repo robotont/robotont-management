@@ -146,6 +146,19 @@
 
 # Fallback for robots without registry access, or before the first CI build of a release.
 # Registry and package mirrors fail transiently; a retry resumes from Docker's build cache.
+# A build needs memory: on a 1 GB machine (the test VMs) it thrashes until the machine is
+# unreachable, and stopping the job does not stop the build on the robot. Refuse instead.
+- name: Refuse to build on a robot with too little memory
+  ansible.builtin.assert:
+    that: ansible_facts.memtotal_mb | default(0) | int >= 2048
+    fail_msg: >-
+      {{ inventory_hostname }} has {{ ansible_facts.memtotal_mb | default('?') }} MB of memory, too little
+      to build robotont-ros (2 GB needed), and the image {{ robotont_image_repo }}/robotont-ros:{{ robotont_release }}
+      is not on the robot: fix the pull (internet access, package visibility) or run "2. Deploy" with
+      internet access off to keep the stacks that need no image.
+    quiet: true
+  when: (ros_image.rc != 0 and robotont_build_fallback | bool) or robotont_rebuild | default(false) | bool
+
 - name: Build robotont-ros on the robot (fallback, 15 to 40 minutes)
   ansible.builtin.command: >-
     docker compose --env-file /etc/robotont/robotont.env
