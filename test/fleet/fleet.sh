@@ -16,7 +16,8 @@
 # Then: "0. Scan" finds the VMs (their network is one of this machine's), "1. Setup Ubuntu" with
 # the type Pi (robotont_type=3lite) sets them up as Robotont 3 Lite, for example from the command line:
 #   docker compose -f server/compose.yaml run --rm -T bootstrap run "1. Setup Ubuntu" --var robot=robotont-7 --var robotont_type=3lite
-# "2. Deploy" on a VM needs internet access = no (robotont_internet=false): a 1 GB VM cannot build the image.
+# "2. Deploy" pulls the Lite image (built for amd64 too) on a VM with FLEET_MEMORY=2G and starts the
+# driver stack without devices; a 1 GB VM gets internet access = no (the build fallback refuses it).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 

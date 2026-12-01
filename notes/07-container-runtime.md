@@ -81,7 +81,8 @@ under `/srv/robotont`, images are built by GitHub Actions and pulled from GHCR (
 | `ghcr.io/robotont/robotont-student:<release>` | `robotont-ros` | Phase D3, see [robot/images/robotont-student/README.md](../robot/images/robotont-student/README.md) |
 
 The tag is the release name (`robotont_release` in `group_vars`, `ROBOTONT_RELEASE` in the env
-file): `2026.09` for NUC robots (amd64), `2026.09-lite` for Lite robots (arm64). The workflow
+file): `2026.09` for NUC robots (amd64), `2026.09-lite` for Lite robots (arm64, and since
+2026-12-01 also amd64 for the x86 test fleet: one multi-architecture tag). The workflow
 builds each on a native runner (`ubuntu-24.04`, `ubuntu-24.04-arm`) on every push to `main` that
 touches `robot/images/` or `robot/releases/`, with a registry build cache
 (`robotont-ros:cache-<release>`). The dependency layer is derived from a package list the first

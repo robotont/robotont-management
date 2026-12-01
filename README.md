@@ -232,6 +232,13 @@ A package from another repository runs as a container image that its own reposit
 publishes. `robot/images/README.md` is the guide for its maintainer: four files to add, then
 "4. Run image" with the image name.
 
+The robot image also runs on a laptop, for development without a robot: it is public and built
+for both Intel and ARM machines.
+
+```
+docker run --rm -it ghcr.io/robotont/robotont-ros:2026.09-lite
+```
+
 ## When something does not work
 
 | Symptom | Likely cause |

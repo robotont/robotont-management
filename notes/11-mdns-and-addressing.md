@@ -119,9 +119,10 @@ would have: hostname robotont-N, user peko with ROBOT_PASSWORD from server/.env 
 key of ROBOT_SSH_KEY_FILE. The VMs sit on the Multipass bridge (10.97.0.0/24 here), which the
 Semaphore container reaches without any firewall rule, and which `0. Scan` lists among the host
 networks. Because the VMs are x86, Setup is run with `robotont_type=3lite` to take the Lite path.
-Limits: no Wi-Fi (the hotspot profile is written but never activates), no hardware, no arm64
-image (Deploy with internet access off, `robotont_internet=false`, then the
-`test-talker` stack and "4. Run image").
+Limits: no Wi-Fi (the hotspot profile is written but never activates), no hardware. Since
+2026-12-01 the Lite image is also built for amd64, so a VM with 2 GB (`FLEET_MEMORY=2G`) can
+pull it and run the `driver` stack without devices; a 1 GB VM must not build (the build
+fallback refuses it) and gets Deploy with internet access off, then `test-talker` or "4. Run image".
 
 Found while setting it up: VirtualBox's kernel modules must be unloaded (`sudo modprobe -r
 vboxnetadp vboxnetflt vboxdrv`) or KVM refuses every guest; the snap cannot read /tmp;
