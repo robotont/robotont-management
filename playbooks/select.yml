@@ -22,15 +22,17 @@
           - unknown_tokens | length == 0
           - typed | length > 0 or robot | default('') | string is match('^(all|robotont-[1-9][0-9]{0,2})$')
         fail_msg: >-
-          Robots: numbers, lists or ranges such as "7 8 51" or "7-11"{{ ' (not understood: ' ~ unknown_tokens | join(', ') ~ ')'
-          if unknown_tokens | length > 0 else '' }}; or choose a robot in the dropdown.
+          Robots: numbers, lists or ranges such as "7 8 51" or "7-11"
+          {{ '(not understood: ' ~ unknown_tokens | join(', ') ~ ')' if unknown_tokens | length > 0 else '' }};
+          or choose a robot in the dropdown.
         quiet: true
 
     - name: Expand the typed numbers and ranges
       ansible.builtin.set_fact:
         selected: >-
           {{ selected | default([])
-             + (range(item.split('-')[0] | int, item.split('-')[1] | int + 1) | map('regex_replace', '^', 'robotont-') | list
+             + (range(item.split('-')[0] | int, item.split('-')[1] | int + 1)
+                | map('regex_replace', '^', 'robotont-') | list
                 if item is match('^[0-9]+-[0-9]+$')
                 else ['robotont-' ~ item] if item is match('^[0-9]+$') else [item]) }}
       loop: "{{ typed }}"
@@ -47,7 +49,8 @@
           - selected | unique | difference(groups['scanned'] | default([])) | length == 0
         fail_msg: >-
           {{ 'No robot in the last scan' if selected | unique | length == 0
-             else 'Not in the last scan: ' ~ (selected | unique | difference(groups['scanned'] | default([])) | join(', ')) }}.
+             else 'Not in the last scan: '
+                  ~ (selected | unique | difference(groups['scanned'] | default([])) | join(', ')) }}.
           Run "0. Scan" first: only the robots that answered are offered.
         quiet: true
 

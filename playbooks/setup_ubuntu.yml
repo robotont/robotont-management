@@ -65,8 +65,9 @@
       ansible.builtin.group_by:
         key: >-
           {{ 'robotont_rpi'
-             if robotont_type | default(robotont_facts.generation
-                                        | default('3lite' if ansible_facts.architecture == 'aarch64' else '3')) == '3lite'
+             if robotont_type
+                | default(robotont_facts.generation
+                          | default('3lite' if ansible_facts.architecture == 'aarch64' else '3')) == '3lite'
              else 'robotont_nuc' }}
       changed_when: false
 
@@ -173,7 +174,7 @@
   tasks:
     # Prometheus (server/compose.yaml) scrapes the robots listed in server/prometheus/targets/:
     # every robot ever set up, until it is removed (scripts/prometheus_targets.py).
-    - name: Add {{ inventory_hostname }} to the Prometheus targets
+    - name: Add the robot to the Prometheus targets
       ansible.builtin.command: >-
         python3 {{ playbook_dir }}/../scripts/prometheus_targets.py add
         {{ inventory_hostname }} {{ ansible_host }} {{ robotont_generation }}
