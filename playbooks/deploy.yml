@@ -25,7 +25,9 @@
         quiet: true
 
 - name: Deploy the stacks
-  hosts: "{{ 'robotont_rpi:robotont_nuc' if robot | default('') == 'all' else robot | default('none') | replace(',', ':') }}"
+  hosts: >-
+    {{ 'robotont_rpi:robotont_nuc' if robot | default('') == 'all'
+       else robot | default('none') | replace(',', ':') }}
   become: true
   roles:
     - robotont_stacks

@@ -18,7 +18,9 @@
         quiet: true
 
 - name: Switch the Robotont stack
-  hosts: "{{ 'robotont_rpi:robotont_nuc' if robot | default('') == 'all' else robot | default('none') | replace(',', ':') }}"
+  hosts: >-
+    {{ 'robotont_rpi:robotont_nuc' if robot | default('') == 'all'
+       else robot | default('none') | replace(',', ':') }}
   become: true
   vars:
     stack_wait_seconds: 60
