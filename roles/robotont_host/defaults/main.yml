@@ -8,5 +8,5 @@ robotont_hotspot_address: "192.168.200.{{ robotont_id }}/24"
 # First Wi-Fi interface of the robot (wlan0 on a Pi, wlp* on a NUC).
 robotont_wifi_interface: "{{ ansible_facts.interfaces | select('match', '^wl') | list | first | default('wlan0') }}"
 # Hotspot robotont-N, protected by the one robot password (server/.env ROBOT_PASSWORD, passed as
-# robot_password; wifi_pass is the legacy name). Shorter than 8 characters: no hotspot is written.
-robotont_hotspot_password: "{{ robot_password | default(wifi_pass | default('')) }}"
+# robot_password). Shorter than 8 characters: no hotspot is written.
+robotont_hotspot_password: "{{ robot_password | default('') }}"

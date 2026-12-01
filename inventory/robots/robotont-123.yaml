@@ -1,8 +1,0 @@
-# Enrolled by "1. Setup Ubuntu" on 2026-11-05.
-# Delete this file to remove the robot from the fleet.
-robotont_rpi:
-  hosts:
-    robotont-123:
-      ansible_host: 10.42.0.239
-      robotont_id: 123
-      robotont_camera: false

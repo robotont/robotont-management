@@ -16,8 +16,8 @@ from docker compose (service "bootstrap") once Semaphore is healthy. Two more co
 
 templates.json entries: name, playbook, description, optional survey_vars in Semaphore's format
 (name, title, description, type "" | int | enum | secret | text, required, default_value, values
-[{name, value}]). A values entry "@stacks", "@robots" or "@robots_setup" is filled here (the
-stack directories, the enrolled robots, the robots a Setup can target; see scripts/robots.py).
+[{name, value}]). A values entry "@stacks" or "@robots" is filled here (the stack directories;
+every robot of the last scan and of the inventory, see scripts/robots.py).
 The run dialog shows the survey fields only: no Limit, tags or CLI arguments.
 
 Environment: SEMAPHORE_URL, SEMAPHORE_ADMIN, SEMAPHORE_ADMIN_PASSWORD, PROJECT_NAME,
@@ -44,9 +44,8 @@ REPO_BRANCH = os.environ.get("REPO_BRANCH", "main")
 INVENTORY_PATH = os.environ.get("INVENTORY_PATH", "inventory")
 TEMPLATES_FILE = os.environ.get("TEMPLATES_FILE", os.path.join(os.path.dirname(__file__), "templates.json"))
 STACKS_DIR = os.environ.get("STACKS_DIR", os.path.join(os.path.dirname(__file__), "..", "robot", "stacks"))
-# Extra variables every playbook gets: the one password, under its name and under the name the
-# legacy robotont-setup playbook uses for the hotspot.
-EXTRA_VARS = {"robot_password": ROBOT_PW, "wifi_pass": ROBOT_PW} if ROBOT_PW else {}
+# Extra variable every playbook gets: the one robot password (sudo, hotspot).
+EXTRA_VARS = {"robot_password": ROBOT_PW} if ROBOT_PW else {}
 
 KEY_SSH, KEY_SUDO, KEY_NONE = f"{ROBOT_USER}-ssh", f"{ROBOT_USER}-sudo", "none"
 REPO_NAME, INVENTORY_NAME, ENV_NAME = "robotont-management", "robots", "robotont-secrets"
@@ -113,11 +112,11 @@ def ensure(api, kind, list_path, name, body, create_path=None, item_path=None):
     return created["id"]
 
 
-def robot_choices(kind):
-    """Dropdown entries from scripts/robots.py: "enrolled" (jobs 2 to 4) or "setup" (1. Setup Ubuntu)."""
+def robot_choices():
+    """Dropdown entries from scripts/robots.py: the robots of the last scan and of the inventory."""
     import subprocess
     script = os.path.join(REPO_PATH, "scripts", "robots.py")
-    result = subprocess.run(["python3", script, "choices", kind], capture_output=True, text=True)
+    result = subprocess.run(["python3", script, "choices"], capture_output=True, text=True)
     if result.returncode != 0:
         print(f"  robots       cannot list ({result.stderr.strip()})")
         return [{"name": "robot list unavailable", "value": "none"}]
@@ -134,7 +133,7 @@ def load_templates():
                     and (os.path.exists(os.path.join(STACKS_DIR, d, "compose.yaml"))
                          or os.path.exists(os.path.join(STACKS_DIR, d, "run.sh"))))
     fills = {"@stacks": [{"name": w, "value": w} for w in stacks],
-             "@robots": robot_choices("enrolled"), "@robots_setup": robot_choices("setup")}
+             "@robots": robot_choices()}
     for key, values in fills.items():
         print(f"  {key[1:]:<12} {', '.join(v['name'] for v in values)}")
     for t in templates:
@@ -238,13 +237,13 @@ def run_template(api, name, variables):
 
 
 def prepare_repository():
-    """The Semaphore container (uid 1001) writes three things into the bind-mounted repository: the
-    enrolment files (1. Setup Ubuntu), the Prometheus targets and the scan state (server/state).
+    """The Semaphore container (uid 1001) writes two things into the bind-mounted repository: the
+    Prometheus targets (1. Setup Ubuntu, 0. Scan) and the scan state (server/state).
     On Linux the bind mount keeps the host's ownership, so make just those directories writable for
     everyone. This one-shot runs as root and also gives files written earlier by the container
     back to the repository owner."""
     owner = os.stat(REPO_PATH)
-    for rel in (("inventory", "robots"), ("server", "prometheus", "targets"), ("server", "state")):
+    for rel in (("server", "prometheus", "targets"), ("server", "state")):
         path = os.path.join(REPO_PATH, *rel)
         try:
             os.makedirs(path, exist_ok=True)
@@ -254,40 +253,19 @@ def prepare_repository():
                 os.chown(os.path.join(path, name), owner.st_uid, owner.st_gid)
             print(f"  repository   {'/'.join(rel)}: writable for the Semaphore container")
         except OSError as exc:
-            print(f"  repository   {'/'.join(rel)}: cannot change permissions ({exc}); enrolment may fail on Linux")
+            print(f"  repository   {'/'.join(rel)}: cannot change permissions ({exc}); the jobs may fail to write on Linux")
 
-
-def apply_patches():
-    """Patch the submodule checkouts (patches/<submodule>/*.patch) so that the statically imported
-    legacy playbooks are already patched when Semaphore parses them. Idempotent; see
-    scripts/apply_patches.sh. Skipped when the repository or git is not available here."""
-    script = os.path.join(REPO_PATH, "scripts", "apply_patches.sh")
-    if not os.path.exists(script):
-        print("  patches      skipped, scripts/apply_patches.sh not found")
-        return
-    import subprocess
-    result = subprocess.run(["sh", script], capture_output=True, text=True)
-    for line in (result.stdout + result.stderr).strip().splitlines():
-        print("  patches      " + line.replace("apply_patches: ", ""))
-    if result.returncode != 0:
-        print("  patches      WARNING: not every patch applied; Setup ROS (legacy) may run unpatched")
-    # This one-shot runs as root (Linux: the 0600 SSH key) and the Semaphore tasks run as uid 1001:
-    # give the submodule files back to the repository's owner so that git keeps working on the host.
-    owner = os.stat(REPO_PATH)
-    if os.geteuid() == 0:
-        subprocess.run(["chown", "-R", f"{owner.st_uid}:{owner.st_gid}", os.path.join(REPO_PATH, "external")])
 
 
 def prometheus_targets():
-    """Render server/prometheus/targets/robots.json from inventory/robots/ (scripts/prometheus_targets.py),
-    so that Prometheus scrapes exactly the enrolled robots. "1. Setup Ubuntu" does the same after an
-    enrolment; this covers robots removed by deleting their file."""
+    """Make sure server/prometheus/targets/robots.json exists (scripts/prometheus_targets.py): the
+    record of every robot ever set up, filled by "1. Setup Ubuntu", addresses updated by "0. Scan"."""
     script = os.path.join(REPO_PATH, "scripts", "prometheus_targets.py")
     if not os.path.exists(script):
         print("  prometheus   skipped, scripts/prometheus_targets.py not found")
         return
     import subprocess
-    result = subprocess.run(["python3", script], capture_output=True, text=True)
+    result = subprocess.run(["python3", script, "ensure"], capture_output=True, text=True)
     for line in (result.stdout + result.stderr).strip().splitlines():
         print("  prometheus   " + line.replace("prometheus targets: ", ""))
     owner = os.stat(REPO_PATH)
@@ -316,7 +294,6 @@ def main(argv):
         run_template(api, name, variables)
     else:
         prepare_repository()
-    apply_patches()
     prometheus_targets()
     configure(api)
 

@@ -2,7 +2,7 @@
 
 Milestone 3 of [05](05-implementation-plan.md), implemented 2026-11-04. Every robot runs
 node_exporter; the Prometheus and Grafana next to Semaphore in `server/compose.yaml` scrape the
-enrolled robots and show one dashboard. Nothing is sent anywhere: alerts are visible, not
+set-up robots and show one dashboard. Nothing is sent anywhere: alerts are visible, not
 delivered (later step). `playbooks/status.yml` stays the command-line report.
 
 ## What runs where
@@ -17,19 +17,20 @@ delivered (later step). `playbooks/status.yml` stays the command-line report.
 All three servers bind to `SEMAPHORE_BIND` (`127.0.0.1` by default; `0.0.0.0` in `server/.env`
 to serve the lab network).
 
-## The robots Prometheus scrapes come from the inventory
+## The robots Prometheus scrapes: every robot ever set up
 
-`scripts/prometheus_targets.py` reads `inventory/robots/*.yaml` (one file per enrolled robot) and
-writes `server/prometheus/targets/robots.json` (gitignored) for Prometheus `file_sd_configs`,
-with the labels `robot` (`robotont-N`), `robotont_id` and `generation` (`3` or `3lite`). It
-runs at the end of "1. Setup Ubuntu" (inside the Semaphore container, repository mounted) and
-in the bootstrap on every `up -d`; Prometheus re-reads the file within 30 s. So:
+`server/prometheus/targets/robots.json` (gitignored, Prometheus `file_sd_configs`, labels
+`robot`, `robotont_id`, `generation`) is a record of its own, kept by
+`scripts/prometheus_targets.py`, not derived from the inventory (decided 2026-12-01: the
+inventory is the last scan and may lose a robot that is off; the dashboard must keep showing it
+as offline). "1. Setup Ubuntu" adds the robot (`add NAME ADDRESS GENERATION`), "0. Scan"
+updates the address of a robot that moved, `remove NAME` drops it, the bootstrap only makes sure
+the file exists. Prometheus re-reads the file within 30 s. So:
 
-- a new robot is scraped a minute after its enrolment, no restart needed;
-- a robot removed by deleting its enrolment file disappears at the next `up -d` (or run the
-  script by hand: `python3 scripts/prometheus_targets.py`);
-- the address is the enrolment address (`ansible_host`), so the same `.local` versus IP rule as
-  for Semaphore applies: on a Linux host the container cannot resolve `.local`, enrol with the IP.
+- a new robot is scraped a minute after its setup, no restart needed;
+- a robot that disappears from the scans stays on the dashboard, offline, until
+  `python3 scripts/prometheus_targets.py remove robotont-N` (or `fleet.sh down` for a VM);
+- the address is the scan address, an IP: on a Linux host the container cannot resolve `.local`.
 
 ## The dashboard "Robotont fleet"
 
@@ -37,7 +38,7 @@ in the bootstrap on every `up -d`; Prometheus re-reads the file within 30 s. So:
 questions, in this order:
 
 - **Top**: robots online.
-- **Robots**: one row per enrolled robot, online or not: state, **last seen** (relative time,
+- **Robots**: one row per robot ever set up, online or not: state, **last seen** (relative time,
   kept while the robot is offline), **ready** (reachable, service active, mainboard present),
   stack and release, since when the stack is selected, when it was last deployed, service,
   mainboard, lidar and gamepad present, container restarts, CPU temperature, root disk, uptime,

@@ -2,7 +2,6 @@
 # (the playbooks use long assert messages and table-like loops); no document-start marker required.
 extends: default
 ignore: |
-  external/
   server/prometheus/targets/
 rules:
   line-length:

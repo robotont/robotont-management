@@ -1,5 +1,5 @@
 ---
-# Variables the robotont-setup playbooks expect (compare external/robotont-setup/ansible/hosts).
+# Variables named as the upstream robotont-setup playbooks named them (the images still expect them).
 
 # SSH login for Ansible AND the robot's desktop user: owner of ~/ros2_ws and User= of
 # robotont.service. Upstream requires these to be the same account.
@@ -9,9 +9,8 @@ ansible_user: peko
 id: "{{ robotont_id }}"
 
 # Secrets are never stored here. The one robot password (server/.env ROBOT_PASSWORD) reaches the
-# playbooks as robot_password and, for the legacy playbook, wifi_pass (Semaphore environment
-# "robotont-secrets", or -e on the command line), and as the become password (Semaphore
-# credential, or -K).
+# playbooks as robot_password (Semaphore environment "robotont-secrets", or -e on the command
+# line), and as the become password (Semaphore credential, or -K).
 # Do not set ansible_private_key_file or ansible_ssh_pass here: inventory variables override the
 # key that Semaphore passes on the command line.
 

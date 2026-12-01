@@ -1,30 +1,34 @@
 ---
 # 4. Run image: run any container image on the selected robots as a stack. Generates
 # /srv/robotont/stacks/<name>/compose.yaml on the robot (one service with the shared Robotont
-# settings: host network, ROS environment, optional hardware access), pulls the image as the robot
+# settings: host network, ROS environment, access to the devices), pulls the image as the robot
 # user (so a private registry works after `docker login` there), activates the stack and
 # restarts robotont.service. Nothing is written to the repository. Back to the standard bringup
 # with "3. Switch stack" driver; a generated stack is re-activated by running this again.
 #
-#   Inputs: robot ("all", robotont-N, or names separated by commas), image (reference, e.g. traefik/whoami:v1.11.0 or
+#   Inputs: robot ("all" = every set-up robot of the last scan, or one), robots (optional numbers
+#           such as "7 8 51" or "7-11"; select.yml), image (reference, e.g. traefik/whoami:v1.11.0 or
 #           ghcr.io/org/app:tag), stack (Name, optional: default from the image),
-#           command (optional: overrides the image command), hardware (no/yes: /dev and the
-#           device cgroup rules, declares mainboard,lidar,gamepad)
+#           command (optional: overrides the image command). The container gets /dev and the
+#           device cgroup rules of the driver stack (mainboard, lidar, gamepad): one setting for
+#           every image; a conflict between two stacks on one device shows up in the monitoring.
 #   CLI:    ansible-playbook playbooks/run_image.yml -K -e robot=robotont-123 -e image=traefik/whoami:v1.11.0
+- name: Select the robots
+  ansible.builtin.import_playbook: select.yml
+  vars:
+    require_setup: true
+
 - name: Check the inputs
   hosts: localhost
   gather_facts: false
   tasks:
-    - name: Check the robot and the image reference
+    - name: Check the image reference
       ansible.builtin.assert:
         that:
-          - robot is defined
-          - robot == 'all' or (robot | split(',') | difference(groups['all']) | length == 0)
           - image is defined
           - image | string is match('^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,254}$')
         fail_msg: >-
-          Needed: robot ("all" or an enrolled robotont-N) and image, a reference such as
-          traefik/whoami:v1.11.0 or ghcr.io/org/app:tag (no spaces).
+          Needed: image, a reference such as traefik/whoami:v1.11.0 or ghcr.io/org/app:tag (no spaces).
         quiet: true
 
     - name: Derive the stack name from the image when none was given
@@ -33,7 +37,6 @@
           {{ (stack | default('') | trim) if (stack | default('') | trim | length > 0) else
              (image | regex_replace('@sha256:[0-9a-f]+$', '') | regex_replace(':[^/]+$', '') | basename
               | lower | regex_replace('[^a-z0-9-]', '-') | regex_replace('^-+', '') | truncate(63, true, '', 0)) }}
-        hardware: "{{ hardware | default('no') | string | lower in ['true', 'yes'] }}"
 
     - name: List the stacks of the repository (their names are reserved)
       ansible.builtin.find:
@@ -53,16 +56,15 @@
           | reject('match', '^_') | sort | join(', ') }}).
         quiet: true
 
-    - name: Put the selected robots into the run-time group
+    - name: Hand the stack name to the selected robots
       ansible.builtin.add_host:
         name: "{{ item }}"
-        groups: robots
         stack: "{{ stack }}"
-        hardware: "{{ hardware }}"
-      loop: "{{ (groups['robotont_rpi'] + groups['robotont_nuc']) if robot == 'all' else robot | split(',') }}"
+      loop: "{{ groups['ready'] | default([]) }}"
+      changed_when: false
 
 - name: Run the image on the robot
-  hosts: robots
+  hosts: ready
   become: true
   vars:
     stack_wait_seconds: 60
@@ -97,6 +99,7 @@
             src: "{{ playbook_dir }}/../roles/robotont_stacks/templates/image-stack.compose.yaml.j2"
             dest: "{{ stack_dir }}/compose.yaml"
             mode: "0644"
+          register: compose_file
 
         - name: Validate the stack on the robot
           ansible.builtin.command: /usr/local/bin/robotont-stack check {{ stack | quote }}
@@ -135,11 +138,14 @@
         owner: "{{ robotont_user }}"
         group: "{{ robotont_user }}"
         mode: "0644"
+      register: activate
 
+    # The same image, name and command again change nothing: the service keeps running.
     - name: Restart robotont.service with the new stack
       ansible.builtin.systemd_service:
         name: robotont.service
         state: restarted
+      when: activate.changed or compose_file.changed or image_pull.changed
 
     - name: Wait for robotont.service to be active
       ansible.builtin.command: systemctl is-active robotont.service
@@ -153,6 +159,7 @@
     - name: Give the container time to start
       ansible.builtin.pause:
         seconds: 15
+      when: activate.changed or compose_file.changed or image_pull.changed
 
     - name: Show the runtime status
       ansible.builtin.command: /usr/local/bin/robotont-stack status
@@ -163,6 +170,6 @@
       ansible.builtin.debug:
         msg: >-
           {{ inventory_hostname }}: {{ current_stack.stdout }} -> {{ stack }}
-          ({{ image }}{{ ', hardware access' if hardware | bool else '' }}).
+          ({{ image }}).
           Back to the bringup: 3. Switch stack driver. Re-activate later: 4. Run image with the same name.
           {{ stack_status.stdout }}

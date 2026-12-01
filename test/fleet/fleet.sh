@@ -3,20 +3,20 @@
 # Each VM is an Ubuntu Server 24.04 cloud image configured like a card from Raspberry Pi Imager:
 # hostname robotont-N, user peko with the password from server/.env and your SSH key. The VMs are
 # x86 and have no Wi-Fi or hardware: they test the jobs, not the Pi kernel. Nothing here is
-# committed except this script; the VMs live in Multipass, the enrolment files they get are
-# removed by "down".
+# committed except this script; the VMs live in Multipass, "down" also removes them from the scan
+# result and the Prometheus targets.
 #
 #   test/fleet/fleet.sh up 7 8 9      create (or start) robotont-7, -8, -9
 #   test/fleet/fleet.sh list          addresses and state
-#   test/fleet/fleet.sh down 7 8 9    delete the VMs and their enrolment files
+#   test/fleet/fleet.sh down 7 8 9    delete the VMs (and their scan and dashboard entries)
 #   test/fleet/fleet.sh down all      delete every robotont-* VM
 #   FLEET_MIRROR=http://ee.archive.ubuntu.com/ubuntu test/fleet/fleet.sh up 7   use another Ubuntu mirror
 #
 # Install Multipass once: sudo snap install multipass
 # Then: "0. Scan" finds the VMs (their network is one of this machine's), "1. Setup Ubuntu" with
-# "all new robots" sets them up as Robotont 3 Lite when run with the type override
-# (robotont_type=3lite, see the Setup playbook), for example from the command line:
-#   docker compose -f server/compose.yaml run --rm -T bootstrap run "1. Setup Ubuntu" --var robot=new --var robotont_type=3lite
+# the type Pi (robotont_type=3lite) sets them up as Robotont 3 Lite, for example from the command line:
+#   docker compose -f server/compose.yaml run --rm -T bootstrap run "1. Setup Ubuntu" --var robot=robotont-7 --var robotont_type=3lite
+# "2. Deploy" on a VM needs internet access = no (robotont_internet=false): a 1 GB VM cannot build the image.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -111,7 +111,7 @@ down() {
   for n in $names; do
     echo "fleet: deleting $n"
     multipass delete --purge "$n" 2>/dev/null || true
-    rm -f "inventory/robots/$n.yaml"
+    python3 scripts/prometheus_targets.py remove "$n" > /dev/null 2>&1 || true
     # also out of the scan state, so that the robot dropdowns stop offering it
     [ -f server/state/robots.json ] && python3 - "$n" <<'PY'
 import json, os, sys
@@ -126,7 +126,6 @@ with open(path + ".tmp", "w") as f:       # replace, not rewrite: the file may b
 os.replace(path + ".tmp", path)
 PY
   done
-  python3 scripts/prometheus_targets.py
   echo "fleet: run docker compose -f server/compose.yaml up -d to refresh the dropdowns"
 }
 

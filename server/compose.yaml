@@ -24,7 +24,7 @@ services:
     environment:
       SEMAPHORE_DB_DIALECT: sqlite          # embedded single-file database under /var/lib/semaphore
       SEMAPHORE_ADMIN: admin
-      SEMAPHORE_ADMIN_PASSWORD: admin
+      SEMAPHORE_ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin}      # server/.env; applied when the database is created
       SEMAPHORE_ADMIN_NAME: admin
       SEMAPHORE_ADMIN_EMAIL: admin@localhost
       TZ: Europe/Tallinn
@@ -36,8 +36,8 @@ services:
       # is used directly. Remove the line when Semaphore clones from GitHub instead.
       - ..:/repositories/robotont-management
     # Robots are reached by IP address: "0. Scan" finds them and keeps the addresses current, so
-    # the container needs no mDNS. The repository is written from the container (enrolment
-    # files, Prometheus targets, scan state); the bootstrap makes those directories writable.
+    # the container needs no mDNS. The repository is written from the container (Prometheus
+    # targets, scan state); the bootstrap makes those directories writable.
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/api/ping"]
       interval: 5s
@@ -60,6 +60,7 @@ services:
         required: false        # absent on a checkout that only runs the static checks
     environment:
       SEMAPHORE_URL: http://semaphore:3000
+      SEMAPHORE_ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin}
       TEMPLATES_FILE: /bootstrap/templates.json
       STACKS_DIR: /stacks                    # fills the Stack dropdown of "3. Switch stack"
     volumes:
@@ -67,40 +68,16 @@ services:
       # git) would keep its old content behind a single-file bind mount until the container is recreated.
       - .:/bootstrap:ro
       - ../robot/stacks:/stacks:ro
-      # The repository itself, read-write: the bootstrap applies patches/ to the submodules.
+      # The repository itself, read-write: the bootstrap makes server/state and the targets writable.
       - ..:/repositories/robotont-management
       - "${ROBOT_SSH_KEY_FILE:-${HOME}/.ssh/id_ed25519}:/run/secrets/robot_ssh_key:ro"
     entrypoint: ["python3", "/bootstrap/bootstrap.py"]
 
-  # ansible-gui (server/gui): one page with the robot table, checkboxes, the four actions and the
-  # runs with their log, on the same playbooks. Port 3002. Runs as root like the bootstrap, for the
-  # 0600 SSH key; what it writes into the repository is given back to the owner.
-  gui:
-    image: semaphoreui/semaphore:v2.19.14
-    container_name: robotont-gui
-    restart: unless-stopped
-    depends_on:
-      - prometheus
-    user: "0:0"
-    ports:
-      - "${SEMAPHORE_BIND:-127.0.0.1}:3002:3002"
-    env_file:
-      - path: .env
-        required: false
-    environment:
-      REPO_PATH: /repositories/robotont-management
-      PROMETHEUS_URL: http://prometheus:9090
-      TZ: Europe/Tallinn
-      SEMAPHORE_URL: http://semaphore:3000           # the scan refreshes Semaphore's dropdowns
-    volumes:
-      - ..:/repositories/robotont-management
-      - "${ROBOT_SSH_KEY_FILE:-${HOME}/.ssh/id_ed25519}:/run/secrets/robot_ssh_key:ro"
-    entrypoint: ["python3", "/repositories/robotont-management/server/gui/app.py"]
 
   # Writes server/state/networks.json, the IPv4 networks of this machine's interfaces, which
   # "0. Scan" probes (scripts/robots.py networks). Host networking is what makes the
   # interfaces visible; on Docker Desktop that is the VM, whose network the script filters out, so
-  # the dropdown there holds only the networks of enrolled robots. Allowed to fail.
+  # the dropdown there holds only the networks of known robots. Allowed to fail.
   host-networks:
     image: semaphoreui/semaphore:v2.19.14
     container_name: robotont-host-networks
@@ -113,8 +90,8 @@ services:
                  "/repositories/robotont-management/server/state/networks.json"]
 
   # Monitoring (notes/10-monitoring.md): Prometheus scrapes node_exporter on every robot listed in
-  # prometheus/targets/robots.json (rendered from inventory/robots/ by the bootstrap and by
-  # "1. Setup Ubuntu"); Grafana serves the provisioned "Robotont fleet" dashboard on port 3001.
+  # prometheus/targets/robots.json (every robot ever set up: added by "1. Setup Ubuntu", address
+  # updated by "0. Scan"); Grafana serves the provisioned "Robotont fleet" dashboard on port 3001.
   prometheus:
     image: prom/prometheus:v3.15.1
     container_name: robotont-prometheus
@@ -141,7 +118,7 @@ services:
       - "${SEMAPHORE_BIND:-127.0.0.1}:3001:3000"
     environment:
       GF_SECURITY_ADMIN_USER: admin
-      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin}    # server/.env; applied when Grafana's database is created
       GF_AUTH_ANONYMOUS_ENABLED: "true"          # anyone on the network may view; admin edits
       GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
       GF_USERS_ALLOW_SIGN_UP: "false"

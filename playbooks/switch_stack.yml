@@ -1,26 +1,28 @@
 ---
 # 3. Switch stack: activate a stack on the selected robots with the container runtime (notes/07).
-#   Inputs: robot ("all", robotont-N, or names separated by commas), stack (a directory under robot/stacks)
+#   Inputs: robot ("all" = every set-up robot of the last scan, or one), robots (optional numbers
+#           such as "7 8 51" or "7-11"; select.yml), stack (a directory under robot/stacks).
+#           The same stack again changes nothing.
 #   CLI:    ansible-playbook playbooks/switch_stack.yml -K -e robot=robotont-123 -e stack=driver
-- name: Select the robots
+- name: Check the stack name
   hosts: localhost
   gather_facts: false
   tasks:
-    - name: Check the inputs
+    - name: Check the input
       ansible.builtin.assert:
         that:
-          - robot is defined
-          - robot == 'all' or (robot | split(',') | difference(groups['all']) | length == 0)
           - stack is defined
           - stack is match('^[a-z0-9][a-z0-9-]{0,62}$')
-        fail_msg: >-
-          Needed: robot ("all" or an enrolled robotont-N) and stack ([a-z0-9-], max 63 characters).
+        fail_msg: "Needed: stack ([a-z0-9-], max 63 characters)."
         quiet: true
 
+- name: Select the robots
+  ansible.builtin.import_playbook: select.yml
+  vars:
+    require_setup: true
+
 - name: Switch the Robotont stack
-  hosts: >-
-    {{ 'robotont_rpi:robotont_nuc' if robot | default('') == 'all'
-       else robot | default('none') | replace(',', ':') }}
+  hosts: ready
   become: true
   vars:
     stack_wait_seconds: 60
@@ -54,11 +56,13 @@
         owner: "{{ robotont_user }}"
         group: "{{ robotont_user }}"
         mode: "0644"
+      register: activate
 
     - name: Restart robotont.service with the new stack
       ansible.builtin.systemd_service:
         name: robotont.service
         state: restarted
+      when: activate.changed
 
     - name: Wait for robotont.service to be active
       ansible.builtin.command: systemctl is-active robotont.service
@@ -72,6 +76,7 @@
     - name: Give the containers time to start
       ansible.builtin.pause:
         seconds: 15
+      when: activate.changed
 
     - name: Show the runtime status
       ansible.builtin.command: /usr/local/bin/robotont-stack status

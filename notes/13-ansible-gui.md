@@ -1,5 +1,11 @@
 # ansible-gui: the fleet page
 
+**Deprecated and deleted on 2026-12-01.** Leonid decided to support Semaphore only: the jobs got
+the same features there (one robot list from the scan, Setup with a type select, Deploy with the
+internet switch, Run image without options, a "Robots" field for several robots by number) and
+`server/gui/` with its compose service was removed the same day. This note stays as the record
+of what was tried. Semaphore's one gap, ticking robots in a list, is covered by the numbers field.
+
 2026-11-30. After the Rundeck trial (notes/12) Leonid asked for a tool of our own that keeps only
 what we use. `server/gui/` is it: `app.py` (standard library, about 250 lines) and `index.html`
 (one page, vanilla JavaScript). It runs as the compose service `gui` in the Semaphore image, so
@@ -40,3 +46,36 @@ can go later.
 
 See the notes/07 test log of 2026-11-30: Deploy, Setup, Run image and Switch on robotont-7 and
 robotont-8 together through the page's API, the live log in the browser pane.
+
+## Design review of 2026-12-01
+
+Reviewed against CI/CD conventions on the fresh test fleet. Three defects fixed the same day:
+
+- After Scan or Run the page scrolls to the Runs card, so the live run and its log are in view
+  (they were below the fold; the only visible feedback was the button's spinner). The log pane
+  has a minimum height, so the scroll has room and the layout does not jump when the log fills.
+- Run knows which ticked robots a job can use. Deploy, Switch stack and Run image need an
+  enrolled robot (`needs: "enrolled"` in `JOBS`); the button reads "Run on 2 of 5" when some of
+  the ticked robots are new, is disabled with the reason when none qualifies, and the run gets
+  only the eligible names. Before, the run started and failed with "not in the inventory".
+- Prometheus columns (online, stack, last seen) are filled for enrolled robots only. The
+  `robotont_last_seen_timestamp_seconds` recording rule keeps a name's last value for ever, so a
+  forgotten and re-created robot showed "21 h ago" minutes after its first boot.
+
+Still open from the review, by weight: the job fields are help text in disguise (run with
+defaults, options behind a disclosure); the scan log is mostly red "UNREACHABLE" for non-robot
+hosts and the run row says "robots –" for a scan (put "5 found, 5 new" first); "setup" and
+"status" could be one state column (new, online, offline); four time formats on one page; Scan
+could be a secondary button; "forget" as a row link plus a browser confirm; focusable run rows,
+spinner names, reduced motion.
+
+## Options cut on 2026-12-01
+
+- Deploy: one "internet access" tick (`robotont_internet`, default on) replaces the pull and build
+  selects; it sets `robotont_pull_images` and `robotont_build_fallback` together (the role keeps
+  both for the command line). Off = nothing pulled, nothing built, the images on the robot are
+  used. Semaphore has the same as a yes/no dropdown.
+- Run image: no hardware input; every image gets `/dev` and the device rules of the driver stack
+  (Leonid's decision: one setting, a conflict between stacks on one device is a monitoring matter).
+- Field layout: one four-column grid for every job, one height for text boxes and selects,
+  optional fields last with a short label and "optional" as placeholder.

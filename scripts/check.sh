@@ -16,14 +16,11 @@ run() {  # run <name> <command...>: PASS/FAIL on the exit status, output only on
   if out=$("$@" 2>&1); then pass "$name"; else fail "$name"; printf '%s\n' "$out" | sed 's/^/      /'; fi
 }
 
-# 1. Playbook syntax (the extra vars each playbook asserts on; setup_ros needs the submodules)
+# 1. Playbook syntax (the extra vars each playbook asserts on)
 if have ansible-playbook; then
   vars=(-e robot=robotont-1 -e image=hello-world -e stack=driver -e network=192.168.1.0/24
-        -e robot_password=12345678 -e wifi_pass=12345678)
+        -e robot_password=12345678)
   for pb in playbooks/*.yml; do
-    if [ "$pb" = playbooks/setup_ros.yml ] && [ ! -f external/robotont-setup-rpi/ansible/robots.yaml ]; then
-      skip "syntax $pb" "submodules not checked out"; continue
-    fi
     run "syntax $pb" ansible-playbook --syntax-check "$pb" "${vars[@]}"
   done
 else
@@ -55,7 +52,8 @@ else
 fi
 
 # 5. Python: compile only (the scripts are standard-library only)
-run "py_compile" python3 -m py_compile server/bootstrap.py server/gui/app.py scripts/*.py robot/bin/robotont-metrics
+run "py_compile" python3 -m py_compile server/bootstrap.py scripts/*.py robot/bin/robotont-metrics
+run "inventory" python3 inventory/scanned.py --list         # no py_compile: a __pycache__ in inventory/ would be read as inventory
 
 # 6. JSON files (Semaphore templates, Grafana dashboards)
 run "json" python3 -c 'import json,sys
@@ -79,7 +77,7 @@ else
 fi
 
 # 9. Line endings: no CR in tracked text files (.gitattributes enforces LF)
-if crlf=$(git grep -Il $'\r' -- . ':!external' 2>/dev/null) && [ -n "$crlf" ]; then
+if crlf=$(git grep -Il $'\r' -- . 2>/dev/null) && [ -n "$crlf" ]; then
   fail "line endings"; printf '%s\n' "$crlf" | sed 's/^/      CRLF: /'
 else
   pass "line endings"

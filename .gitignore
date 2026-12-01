@@ -12,7 +12,7 @@ server/data/
 # Python
 __pycache__/
 
-# Prometheus targets rendered from inventory/robots/ (scripts/prometheus_targets.py)
+# Prometheus targets, the record of every robot set up (scripts/prometheus_targets.py)
 server/prometheus/targets/*.json
 
 # Runtime state written by the server and the jobs: this machine's networks, the scan result

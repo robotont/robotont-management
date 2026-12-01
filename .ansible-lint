@@ -1,9 +1,6 @@
 # ansible-lint for scripts/check.sh and .github/workflows/checks.yml (profile "moderate").
-# The upstream playbooks under external/ are not ours and are not linted.
 profile: moderate
 exclude_paths:
-  - external/
-  - patches/
   - .cache/
   - server/
   - test/

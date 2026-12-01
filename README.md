@@ -29,10 +29,10 @@ University of Tartu. It works from a Windows, macOS or Linux computer.
    in Docker: Semaphore, the web page with the jobs you run against a robot; Prometheus, which
    collects the state of every robot; and Grafana, the dashboard. All three start with one
    command and configure themselves.
-3. **Repository.** The Ansible playbooks behind the jobs, the stack definitions, the image
-   recipes, and the list of robots. The list of robots is one small file per robot under
-   `inventory/robots/`. The jobs read it, and the monitoring follows it automatically. The job
-   "0. Scan" finds the robots on the network and keeps their addresses current.
+3. **Repository.** The Ansible playbooks behind the jobs, the stack definitions and the image
+   recipes. The list of robots is the result of the last "0. Scan": the robots that answered on
+   the network, with their current addresses. Each robot keeps its own type and camera flag in a
+   small file written by "1. Setup Ubuntu". The dashboard keeps every robot ever set up.
 
 ## Prerequisites
 
@@ -116,33 +116,35 @@ only secret, and only the maintainer needs it.
 ## Start
 
 ```
-git clone --recurse-submodules https://github.com/robotont/robotont-management.git
+git clone https://github.com/robotont/robotont-management.git
 cd robotont-management
 cp server/.env.example server/.env        # put the peko password in
 docker compose -f server/compose.yaml up -d
 ```
 
-Open http://localhost:3002 for the fleet page, http://localhost:3000 for the same jobs in
-Semaphore, and http://localhost:3001 for the dashboard. Run the same `up -d` command again
-after you change `server/.env` or add a stack.
+Open http://localhost:3000 for the jobs and http://localhost:3001 for the dashboard. Run the
+same `up -d` command again after you change `server/.env` or add a stack.
 
 ## Add a robot
 
 1. Write the card as described above, put it into the robot, and boot it on the lab network.
-2. Run "0. Scan". It lists every robot it finds with its address, new or already enrolled.
-3. Run "1. Setup Ubuntu" and choose "all new robots". The job takes about five minutes per
-   robot, runs on all of them at the same time, and reboots each once.
+2. Run "0. Scan". It lists every robot that answers with its address. From now on every job
+   offers the robot in its dropdown. Reload the Semaphore page after a scan.
+3. Run "1. Setup Ubuntu" on the robot, with its type. The job takes about five minutes, runs on
+   all chosen robots at the same time, and reboots each once.
 4. Run "2. Deploy" and choose "all robots". The robots pull their images and start the `driver`
    stack. On a slow connection the pull takes a few minutes; the image is about 4 GB.
 
-The robots now appear on the dashboard. Commit the new files under `inventory/robots/` so that
-the list of robots is shared. Reload the Semaphore page after a scan or a setup: the robot
-dropdowns of the jobs are refreshed by those jobs.
+The robots now appear on the dashboard and stay there, online or offline, until you remove them.
 
 ## Jobs
 
-Every job takes the robots from a dropdown: one robot, or all. A job runs again safely; it only
-changes what differs.
+Every job takes the robots from the same dropdown: "all robots" or one robot of the last scan.
+For several robots, type their numbers into the "Robots" field: `7 8 51`, a range `7-11`, or
+both; the field wins over the dropdown. A robot that did not answer the last scan is not
+offered: scan again when it is back. A job on a robot that has not been set up stops at once
+with "run 1. Setup Ubuntu first"; "all robots" covers the robots that are set up and skips the
+rest. A job runs again safely: when nothing differs, it reports no change.
 
 ### 0. Scan
 
@@ -156,13 +158,15 @@ changed its address is updated in the list of robots. Nothing changes on the rob
 
 ### 1. Setup Ubuntu
 
-Prepares the operating system of the selected robots and records them in the list. The job
+Prepares the operating system of the selected robots and puts them on the dashboard. The job
 takes about five minutes and reboots each robot once. The robot number is the N of the
-hostname, the type is read from the hardware, the camera is detected.
+hostname, the camera is detected, the password comes from `server/.env`.
 
 | Input | Meaning | Example |
 |---|---|---|
-| Robot | All new robots from the last scan, all robots, or one robot | `all new robots` |
+| Robot | All robots, or one robot from the last scan | `robotont-51` |
+| Robots (optional) | Several robots by number; wins over the dropdown | `7 8 51`, `7-11` |
+| Type | Pi (Raspberry Pi 5, Robotont 3 Lite) or NUC (Intel NUC, Robotont 3) | `Pi` |
 
 ### 2. Deploy
 
@@ -171,7 +175,9 @@ first deploy the robot pulls its images (about 4 GB) and starts the `driver` sta
 
 | Input | Meaning | Example |
 |---|---|---|
-| Robot | All robots, or one robot prepared by "1. Setup Ubuntu" | `all robots` |
+| Robot | All robots that are set up, or one robot | `all robots` |
+| Robots (optional) | Several robots by number; wins over the dropdown | `7 8 51`, `7-11` |
+| Internet access | Untick for a robot that cannot reach GitHub: nothing is pulled or built, the images already on the robot are used | ticked |
 
 ### 3. Switch stack
 
@@ -185,7 +191,7 @@ Stops the active stack and starts another one. The change survives a reboot.
 ### 4. Run image
 
 Runs any container image as a stack with the standard settings: host network, the ROS
-environment, and optional access to the mainboard, lidar and gamepad. Use it for experiments and
+environment, and access to the mainboard, lidar and gamepad. Use it for experiments and
 quick demos. A stack that needs more, such as several containers or volumes, belongs in the
 repository under `robot/stacks/`.
 
@@ -199,20 +205,14 @@ repository under `robot/stacks/`.
 
 ### Without a job
 
-- **Remove a robot**: "forget" in its row on the fleet page, or delete its file under
-  `inventory/robots/` and run `up -d`. The robot itself is not touched; a scan lists it again as new.
+- **Remove a robot from the dashboard**: `python3 scripts/prometheus_targets.py remove robotont-N`
+  on the management host. The jobs stop offering a robot by themselves when a scan does not
+  find it; the robot itself is never touched, and the next scan that finds it lists it again.
+- **Change the type** of a robot: run "1. Setup Ubuntu" again with the other type.
 - **Bring in an old robot** with ROS installed on it: its hostname must be `robotont-N`; then
   "0. Scan", "1. Setup Ubuntu", "2. Deploy". Its ROS stays usable as the stack `host`.
-- **Change the camera flag** of a robot: edit `robotont_camera` in its file under
-  `inventory/robots/` and run "1. Setup Ubuntu" again.
-
-## The fleet page
-
-http://localhost:3002 is one page with everything the jobs need: the robots with their state,
-checkboxes, a Scan button, the four actions on the ticked robots, and the runs with their log.
-It runs the same playbooks as Semaphore, on several robots at once when several are ticked. The
-"Robot password for this run" field on Setup is for a robot imaged with another password; it
-is used for that run only. Semaphore stays available for the same jobs with its own dialogs.
+- **Change the camera flag** of a robot: edit `camera` in `/etc/robotont/facts.json` on the
+  robot and run "2. Deploy" again.
 
 ## The dashboard
 
@@ -252,6 +252,5 @@ inventory/        the list of robots and their defaults
 robot/            what is deployed to a robot: stacks, image recipes, release files, tools
 server/           Docker Compose for Semaphore, Prometheus and Grafana
 scripts/          helpers, including check.sh, the static checks that also run in CI
-external/         the upstream robotont-setup playbooks (submodules), kept for old robots
 notes/            working notes of the project, not needed to use it
 ```

@@ -5,29 +5,19 @@
 # stack when its image changed. The first deploy selects robotont_default_stack (driver).
 # Run it again after a release bump or a new stack: 1 to 6 minutes, mostly the pull.
 #
-#   Input: robot, "all", the name of a robot set up by "1. Setup Ubuntu" (robotont-N), or several
-#          names separated by commas.
+#   Inputs (select.yml): robot, "all" (every robot of the last scan that is set up; the others are
+#          listed and skipped) or one robot name; robots, optional numbers such as "7 8 51" or "7-11".
 #   CLI:   ansible-playbook playbooks/deploy.yml -K -e robot=robotont-123
-#          -e robotont_pull_images=false      skip the pull (robot without internet)
-#          -e robotont_build_fallback=false   never build on the robot
+#          -e robotont_internet=false         robot without internet: no pull, no build on the robot
+#          (robotont_pull_images and robotont_build_fallback can still be set one by one)
 #          -e robotont_rebuild=true           build on the robot even when the image exists (Dockerfile test)
 - name: Select the robots
-  hosts: localhost
-  gather_facts: false
-  tasks:
-    - name: Check that the robot is enrolled
-      ansible.builtin.assert:
-        that:
-          - robot is defined
-          - robot == 'all' or (robot | split(',') | difference(groups['all']) | length == 0)
-          - robot != 'all' or (groups['robotont_rpi'] + groups['robotont_nuc']) | length > 0
-        fail_msg: "{{ robot | default('?') }} is not in the inventory. Run 1. Setup Ubuntu first."
-        quiet: true
+  ansible.builtin.import_playbook: select.yml
+  vars:
+    require_setup: true
 
 - name: Deploy the stacks
-  hosts: >-
-    {{ 'robotont_rpi:robotont_nuc' if robot | default('') == 'all'
-       else robot | default('none') | replace(',', ':') }}
+  hosts: ready
   become: true
   roles:
     - robotont_stacks

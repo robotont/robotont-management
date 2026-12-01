@@ -45,8 +45,9 @@ docker compose -f ../../server/compose.yaml up -d      # refreshes the dropdown 
 ## Generated from an image
 
 "4. Run image" in Semaphore writes a one-service stack into `/srv/robotont/stacks/<name>/`
-on the robot (not here): the given image, `container_name: robotont-<name>`, extending `ros-app`
-or, with hardware access, `hardware` (devices `mainboard,lidar,gamepad`), optional `command`,
+on the robot (not here): the given image, `container_name: robotont-<name>`, extending
+`hardware` (devices `mainboard,lidar,gamepad`; decided 2026-12-01: every image gets the devices,
+a conflict on a device is a monitoring matter), optional `command`,
 label `robotont.source: "4. Run image"`. The rules above apply to it; the name may not be one of
 the directories here. Deploy keeps such directories and pulls their images; remove one with
 `sudo rm -r /srv/robotont/stacks/<name>`. Template:

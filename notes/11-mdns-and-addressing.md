@@ -90,8 +90,9 @@ in the Ubuntu terminal.
 
 Leonid's target: image the card, press "0. Scan", select robots from a dropdown in every job, no
 numbers or addresses to type. Semaphore's dialog has String, Integer, Secret, Enum and Text
-fields and no checkboxes, so the Robot dropdown offers "all new robots", "all robots" and each
-robot; a job inside the Semaphore container refreshes those dropdowns through the API
+fields and no checkboxes, so the Robot dropdown offers "all robots" and each robot (since
+2026-12-01 the scan result is the inventory, `inventory/scanned.py`, and a "Robots" text field
+takes numbers and ranges); a job inside the Semaphore container refreshes those dropdowns through the API
 (`bootstrap.py dropdowns`, admin credentials are in the container's environment).
 
 - `scripts/robots.py`: the robot list (enrolled from `inventory/robots/`, discovered from
@@ -119,7 +120,7 @@ key of ROBOT_SSH_KEY_FILE. The VMs sit on the Multipass bridge (10.97.0.0/24 her
 Semaphore container reaches without any firewall rule, and which `0. Scan` lists among the host
 networks. Because the VMs are x86, Setup is run with `robotont_type=3lite` to take the Lite path.
 Limits: no Wi-Fi (the hotspot profile is written but never activates), no hardware, no arm64
-image (Deploy with `robotont_pull_images=false robotont_build_fallback=false`, then the
+image (Deploy with internet access off, `robotont_internet=false`, then the
 `test-talker` stack and "4. Run image").
 
 Found while setting it up: VirtualBox's kernel modules must be unloaded (`sudo modprobe -r

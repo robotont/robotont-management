@@ -1,10 +1,11 @@
 ---
 # 0. Scan: find the robots. Probes the networks of this machine and of the known robots for hosts
 # with SSH open, logs in to each with the fleet key and keeps every host whose hostname is
-# robotont-N (the hostname set in Raspberry Pi Imager). The result goes to server/state/robots.json,
-# the address of an enrolled robot that moved is updated in its enrolment file, and the robot
-# dropdowns of the other jobs are refreshed through the Semaphore API. Nothing is changed on
-# any robot. About 30 s per /24.
+# robotont-N (the hostname set in Raspberry Pi Imager). The result replaces server/state/robots.json,
+# the inventory of every other job: a robot that did not answer is no longer offered (it stays on
+# the dashboard until removed). The Prometheus target of a robot that moved gets the new address,
+# and the robot dropdowns of the other jobs are refreshed through the Semaphore API. Nothing is
+# changed on any robot. About 30 s per /24.
 #
 #   Input (optional): network, one CIDR to scan instead of the automatic list (at most /22).
 #   CLI:   ansible-playbook playbooks/scan.yml [-e network=192.168.1.0/24]
@@ -86,7 +87,7 @@
         mode: "0644"
       changed_when: false
 
-    - name: Record the robots (server/state/robots.json, moved addresses, Prometheus targets)
+    - name: Record the robots (server/state/robots.json replaced, Prometheus target addresses updated)
       ansible.builtin.command: >-
         python3 {{ playbook_dir }}/../scripts/robots.py scanned {{ playbook_dir }}/../server/state/scan-result.json
       register: recorded

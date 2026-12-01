@@ -27,14 +27,13 @@ then the one-shot service `bootstrap`, which waits for the API and creates or up
 | Key | `peko-sudo` | login `root` (the user to become), password `ROBOT_SUDO_PASSWORD` |
 | Key | `none` | for the local repository |
 | Repository | robotont-management | local path `/repositories/robotont-management` (this working tree, bind-mounted, submodules included), branch `main` |
-| Inventory | robots | type File, the directory `inventory/` (groups, one file per enrolled robot, group_vars), user credentials `peko-ssh`, sudo credentials `peko-sudo` |
+| Inventory | robots | type File, the directory `inventory/` (groups, the dynamic `scanned.py`, group_vars), user credentials `peko-ssh`, sudo credentials `peko-sudo` |
 | Environment | robotont-secrets | extra variables `wifi_pass`, `wifi_hotspot_password`, `wifi_client_ssid`, `wifi_client_password` (those set in `.env`) |
 | Templates | the tasks below | from `server/templates.json`; the Stack dropdown from `robot/stacks`; templates not listed there are removed |
 
-The bootstrap also applies the patches under `patches/` to the submodule checkouts
-(`scripts/apply_patches.sh`, idempotent) before it configures anything, because "Setup ROS
-(legacy)" imports the upstream playbooks statically and Ansible parses them before the
-patch play inside that playbook can run (a fresh clone ran unpatched once, 2026-11-04).
+Until 2026-12-01 the bootstrap also patched the upstream submodules for "Setup ROS (legacy)";
+that job, the submodules under `external/` and `patches/` were removed with it (the `host`
+stack still runs a robot that was provisioned that way).
 
 Re-run `docker compose -f server/compose.yaml up -d` after editing `.env` or `templates.json`:
 the bootstrap is idempotent and updates in place (`docker logs robotont-semaphore-bootstrap`).
@@ -47,11 +46,10 @@ is no Limit, tag or CLI argument field.
 | Task | Dialog fields | What it does | Time |
 |---|---|---|---|
 | 0. Find robots | Network (dropdown), Other network | only when `robotont-N.local` does not resolve: probes the network for SSH hosts, logs in with the fleet key, lists every `robotont-N` with its address. Changes nothing | 30 s |
-| 1. Setup Ubuntu | Robot address, Robot number, Robot type, Camera | once per robot: SSH and sudo check; on Lite robots the Ubuntu Server prerequisites (updates suite, NetworkManager, BlueZ, avahi, network handover and one reboot); hostname, udev symlinks, device groups, hotspot and lab Wi-Fi profiles; Docker Engine; node_exporter; writes `inventory/robots/robotont-N.yaml` and refreshes the Prometheus targets | about 5 min on a fresh Lite robot; seconds when re-run |
+| 1. Setup Ubuntu | Robot, Robots, Type | once per robot: SSH and sudo check; on Lite robots the Ubuntu Server prerequisites (updates suite, NetworkManager, BlueZ, avahi, network handover and one reboot); hostname, udev symlinks, device groups, hotspot and lab Wi-Fi profiles; Docker Engine; node_exporter; writes `inventory/robots/robotont-N.yaml` and refreshes the Prometheus targets | about 5 min on a fresh Lite robot; seconds when re-run |
 | 2. Deploy | Robot number | the stacks of this repository ([07](07-container-runtime.md)): `/srv/robotont`, image pulls from GHCR, `robotont.service`, metrics timer; the first deploy selects the `driver` stack, later deploys restart it when its image changed | 1 to 6 min; 15 to 40 min when the image must be built on the robot |
 | 3. Switch stack | Robot number, Stack | activates a stack on one robot | 1 min |
 | 4. Run image | Robot number, Image, Name, Command, Hardware access | runs any container image on one robot as a stack: generates `/srv/robotont/stacks/<name>/compose.yaml` on the robot (host network, ROS environment, optional `/dev` access), pulls the image as `peko`, activates it. Needs 2. Deploy on that robot. Nothing is written to the repository | 1 to 3 min plus the pull |
-| Setup ROS (legacy) | Robot number | the upstream robotont-setup playbook, unchanged, for robots that keep ROS on the host (stack `host`): apt upgrade, ROS 2 Jazzy, workspace build, reboot. Not needed for stacks | 20 to 60 min |
 
 Fields:
 
@@ -59,7 +57,7 @@ Fields:
   Docker host's interfaces (`server/networks.json`, written by the compose service
   `host-networks` with host networking; `scripts/host_networks.py` skips loopback, Docker,
   bridge, veth, Tailscale and Docker Desktop's VM network, and shrinks anything larger than
-  /22 to the /24 of the address) plus the /24 of every enrolled robot. On Docker Desktop the
+  /22 to the /24 of the address) plus the /24 of every known robot. On Docker Desktop the
   host networking shows the VM, so only the robots' networks appear there.
 - **Other network** (optional): a CIDR typed by hand, at most /22; it overrides the dropdown.
 - **Robot address**: IP or DNS name Ansible reaches the robot at. `.local` names work when the
@@ -79,8 +77,8 @@ Fields:
 - **Name** (optional): the stack name, `[a-z0-9-]`; empty takes the image name
   (`prom/node-exporter:v1.9.1` becomes `node-exporter`). Names of repository stacks are refused.
 - **Command** (optional): replaces the image's command, for example `ros2 run demo_nodes_cpp talker`.
-- **Hardware access**: yes mounts `/dev` read-only and allows the mainboard, lidar and gamepad
-  device majors (the `hardware` definition of `_common/services.yaml`); no gives the `ros-app` one.
+- The container always gets `/dev` read-only and the mainboard, lidar and gamepad device majors
+  (the `hardware` definition of `_common/services.yaml`).
   A generated stack is re-activated by running the task again with the same name;
   "3. Switch stack" driver brings the bringup back. Remove one on the robot with
   `sudo rm -r /srv/robotont/stacks/<name>`.
@@ -90,27 +88,42 @@ The Wi-Fi values are the same for every robot and come from `.env` through the e
 Every task runs on exactly the robot named in the dialog. The playbooks target the group
 `robots`, which is empty on disk; each task puts the selected robot into it at run time.
 
-## Enrolment
+## Inventory: the last scan
 
-"1. Setup Ubuntu" writes `inventory/robots/robotont-N.yaml` (group, address, number, camera).
-That file is the fleet record: commit it, delete it to remove the robot. Nothing is edited by hand.
-Written from inside the container into the bind-mounted repository; on a Linux server the
-repository directory must be writable by uid 1001.
+Decided 2026-12-01 ("wipe is okay, Grafana shows the actual state"): the inventory is the
+result of the last "0. Scan" and nothing else. `inventory/scanned.py` is a dynamic inventory
+script that reads `server/state/robots.json` and lists every robot that answered, group
+`scanned`, with its address and number. A robot that did not answer is gone from the list until
+a scan finds it again. There are no enrolment files any more.
+
+What the server does not know, the robot carries: "1. Setup Ubuntu" writes
+`/etc/robotont/facts.json` (`generation`, `camera`) on the robot. `playbooks/select.yml`,
+imported by every job, turns the inputs into the run-time group `robots` (the dropdown `robot`:
+"all" or one; the text `robots`: numbers, lists and ranges such as `7 8 51` or `7-11`, winning
+over the dropdown; unknown numbers stop the job), reads the facts file, puts the set-up robots
+into their type group (so `inventory/group_vars` apply) and into `ready`, the group the jobs
+run on. With `require_setup` (jobs 2 to 4) a named robot without the file stops the job, and
+under "all robots" it is skipped with a message. Setup reads the file too: a robot set up before
+keeps its camera flag and, without a type in the dialog, its type.
+
+The dashboard is the long-term record: `server/prometheus/targets/robots.json` keeps every
+robot ever set up (notes/10). The dropdowns (`scripts/robots.py choices`) are "all robots" plus
+every scanned robot with its address; "0. Scan" refreshes them through the API, so reload the
+page after a scan.
 
 ## From a terminal
 
 The same tasks without the UI, with the dialog fields as `--var` (also how the setup was verified):
 
 ```
-docker compose -f server/compose.yaml run --rm -T bootstrap run "1. Setup Ubuntu" \
-  --var robot_address=robotont-123.local --var robotont_id=123 --var robot_type=3lite --var robotont_camera=false
-docker compose -f server/compose.yaml run --rm -T bootstrap run "0. Find robots" --var network=192.168.1.0/24
-docker compose -f server/compose.yaml run --rm -T bootstrap run "2. Deploy" --var robotont_id=123
-docker compose -f server/compose.yaml run --rm -T bootstrap run "3. Switch stack" --var robotont_id=123 --var stack=driver
-docker compose -f server/compose.yaml run --rm -T bootstrap run "4. Run image" --var robotont_id=123 --var image=traefik/whoami:v1.11.0 --var hardware=no
+docker compose -f server/compose.yaml run --rm -T bootstrap run "0. Scan" --var network=192.168.1.0/24
+docker compose -f server/compose.yaml run --rm -T bootstrap run "1. Setup Ubuntu" --var robot=robotont-123 --var robotont_type=3lite
+docker compose -f server/compose.yaml run --rm -T bootstrap run "2. Deploy" --var robot=robotont-123 --var robotont_internet=true
+docker compose -f server/compose.yaml run --rm -T bootstrap run "3. Switch stack" --var robot=robotont-123 --var stack=driver
+docker compose -f server/compose.yaml run --rm -T bootstrap run "4. Run image" --var robot=robotont-123 --var image=traefik/whoami:v1.11.0
 ```
 
-`playbooks/status.yml` (read-only report of every enrolled robot) runs from the command line only:
+`playbooks/status.yml` (read-only report of every scanned robot) runs from the command line only:
 `ansible-playbook playbooks/status.yml -K`.
 
 ## Linux host (Docker Engine, not Docker Desktop)
@@ -119,16 +132,14 @@ Verified 2026-11-04 on Ubuntu 24.04 with Docker Engine 29. Three differences fro
 
 - The `bootstrap` service runs as root (`user: "0:0"` in `server/compose.yaml`): a bind mount keeps
   the host owner and `0600` mode of the SSH key, which the image's user (uid 1001) cannot read.
-- The container writes the enrolment files and the Prometheus targets into the bind-mounted
+- The container writes the scan state and the Prometheus targets into the bind-mounted
   repository as uid 1001. The bootstrap (root) makes exactly those two directories world-writable (no sticky
-  bit: a re-enrolment replaces a file you own) (`inventory/robots`, `server/prometheus/targets`) on every `up -d`, and
+  bit: a job replaces a file you own) (`server/state`, `server/prometheus/targets`) on every `up -d`, and
   gives files the container wrote (owned by uid 1001 until then) back to you. Before 2026-11-05 this
   needed a manual ACL (`setfacl -R -m u:1001:rwX .`); it does not any more.
-- `robotont-N.local` does not resolve inside the container (no mDNS in Docker's resolver). Give
-  "1. Setup Ubuntu" the robot's IP address as the Robot address; the enrolment file then carries
-  the IP, so keep it stable (DHCP reservation) or re-run Setup Ubuntu after it changes. The
-  laptop itself still resolves `.local` through avahi (`nss-mdns`), so `ansible-playbook` from a
-  terminal can use the name.
+- `robotont-N.local` does not resolve inside the container (no mDNS in Docker's resolver). The
+  scan records IP addresses, and a new scan follows an address change. The laptop itself still
+  resolves `.local` through avahi (`nss-mdns`), so `ansible-playbook` from a terminal can use the name.
 
 Bench setup, robot on a cable straight into the laptop (NetworkManager connection in `shared`
 mode, laptop `10.42.0.1`): NetworkManager inserts `REJECT` rules for forwarded traffic to the

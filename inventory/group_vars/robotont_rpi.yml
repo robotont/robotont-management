@@ -1,5 +1,5 @@
 ---
-# Robotont 3 Lite with Raspberry Pi 5: provisioned by external/robotont-setup-rpi (branch jazzy-rpi).
+# Robotont 3 Lite with Raspberry Pi 5.
 robotont_generation: "3lite"
 
 # Ubuntu Server instead of the Desktop image: roles/robotont_headless adds NetworkManager and
@@ -11,7 +11,7 @@ robotont_headless: true
 # run as peko set become_user themselves, as upstream does.
 ansible_become: true
 
-# Variables the jazzy-rpi playbooks expect (compare external/robotont-setup-rpi/ansible/hosts.example).
+# Variables named as the upstream jazzy-rpi playbooks named them.
 robotont_group: "{{ robotont_user }}"
 robotont_password: ""            # only used when the user does not exist yet (ours does)
 # The hotspot robotont-<id> takes the one robot password (robot_password, from server/.env).

@@ -9,8 +9,9 @@ ros_distribution: jazzy
 robotont_release: "2026.09"                  # robot/releases/<release>.repos, also the image tag
 robotont_image_repo: ghcr.io/robotont
 robotont_base_image: ros:jazzy-ros-base
-robotont_pull_images: true                   # pull the images of every stack on deploy
-robotont_build_fallback: true                # build robotont-ros on the robot when the pull left it missing
+robotont_internet: true                      # the robot can reach GHCR and the Ubuntu archive
+robotont_pull_images: "{{ robotont_internet }}"     # pull the images of every stack on deploy
+robotont_build_fallback: "{{ robotont_internet }}"  # build robotont-ros on the robot when the pull left it missing
 robotont_build_timeout: 3600
 
 # Stack written on the FIRST deploy only (operational state afterwards, see notes/07).
