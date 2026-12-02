@@ -2,13 +2,14 @@
 # Robot selection, shared by the jobs (import_playbook). Inputs:
 #   robot    the dropdown: "all" (every robot of the last scan) or one robot name
 #   robots   optional text: numbers, lists and ranges such as "7 8 51" or "7-11", or names; it
-#            wins over the dropdown
+#            wins over the dropdown. A number that is not in the last scan is skipped with a
+#            message, like "all robots" skips robots that are not set up.
 #   require_setup (set by the importing playbook): true for the jobs after "1. Setup Ubuntu"
-# Puts the selected robots into the run-time group "robots", reads /etc/robotont/facts.json
-# (type and camera, written by "1. Setup Ubuntu") and puts every robot that may go on into the
-# group "ready", the set-up ones also into their type group (inventory/group_vars). With
-# require_setup, a robot that is not set up stops the job when it was named and is skipped with
-# a message under "all robots".
+# Puts the selected robots into the run-time group "robots", checks that each address still
+# answers as that robot (the scan may be old), reads /etc/robotont/facts.json (type and camera,
+# written by "1. Setup Ubuntu") and puts every robot that may go on into the group "ready", the
+# set-up ones also into their type group (inventory/group_vars). With require_setup, a robot that
+# is not set up stops the job when it was named and is skipped with a message under "all robots".
 - name: Select the robots
   hosts: localhost
   gather_facts: false
@@ -22,10 +23,19 @@
           - unknown_tokens | length == 0
           - typed | length > 0 or robot | default('') | string is match('^(all|robotont-[1-9][0-9]{0,2})$')
         fail_msg: >-
-          Robots: numbers, lists or ranges such as "7 8 51" or "7-11"
-          {{ '(not understood: ' ~ unknown_tokens | join(', ') ~ ')' if unknown_tokens | length > 0 else '' }};
-          or choose a robot in the dropdown.
+          {{ 'No robot in the last scan: run "0. Scan", then reload this page.'
+             if robot | default('') == 'none' and typed | length == 0 else
+             'Robots: numbers, lists or ranges such as "7 8 51" or "7-11"'
+             ~ (' (not understood: ' ~ unknown_tokens | join(', ') ~ ')' if unknown_tokens | length > 0 else '')
+             ~ '; or choose a robot in the dropdown.' }}
         quiet: true
+
+    - name: Check the ranges (the smaller number first)
+      ansible.builtin.assert:
+        that: item.split('-')[0] | int <= item.split('-')[1] | int
+        fail_msg: "Range {{ item }}: write the smaller number first ({{ item.split('-')[1] }}-{{ item.split('-')[0] }})."
+        quiet: true
+      loop: "{{ typed | select('match', '^[0-9]+-[0-9]+$') | list }}"
 
     - name: Expand the typed numbers and ranges
       ansible.builtin.set_fact:
@@ -34,7 +44,7 @@
              + (range(item.split('-')[0] | int, item.split('-')[1] | int + 1)
                 | map('regex_replace', '^', 'robotont-') | list
                 if item is match('^[0-9]+-[0-9]+$')
-                else ['robotont-' ~ item] if item is match('^[0-9]+$') else [item]) }}
+                else ['robotont-' ~ (item | int)] if item is match('^[0-9]+$') else [item]) }}
       loop: "{{ typed }}"
 
     - name: Take the dropdown when nothing was typed
@@ -42,15 +52,18 @@
         selected: "{{ groups['scanned'] | default([]) if robot == 'all' else [robot] }}"
       when: typed | length == 0
 
-    - name: Check that every selected robot is in the last scan
+    - name: Typed robots that are not in the last scan are skipped
+      ansible.builtin.debug:
+        msg: "{{ item }} is not in the last scan, skipped (run 0. Scan if it should be)."
+      loop: "{{ selected | unique | difference(groups['scanned'] | default([])) if typed | length > 0 else [] }}"
+
+    - name: Check that a robot is left
       ansible.builtin.assert:
         that:
-          - selected | unique | length > 0
-          - selected | unique | difference(groups['scanned'] | default([])) | length == 0
+          - selected | unique | intersect(groups['scanned'] | default([])) | length > 0
         fail_msg: >-
-          {{ 'No robot in the last scan' if selected | unique | length == 0
-             else 'Not in the last scan: '
-                  ~ (selected | unique | difference(groups['scanned'] | default([])) | join(', ')) }}.
+          {{ 'No robot in the last scan' if selected | unique | length == 0 or robot | default('') == 'all'
+             else 'Not in the last scan: ' ~ (selected | unique | difference(groups['scanned'] | default([])) | join(', ')) }}.
           Run "0. Scan" first: only the robots that answered are offered.
         quiet: true
 
@@ -58,7 +71,7 @@
       ansible.builtin.add_host:
         name: "{{ item }}"
         groups: robots
-      loop: "{{ selected | unique }}"
+      loop: "{{ selected | unique | intersect(groups['scanned'] | default([])) }}"
       loop_control:
         label: "{{ item }} at {{ hostvars[item]['ansible_host'] }}"
       changed_when: false
@@ -70,8 +83,23 @@
     named: "{{ (robots | default('') | trim | length > 0) or (robot | default('all') != 'all') }}"
     must_be_set_up: "{{ require_setup | default(false) | bool }}"
   tasks:
-    # A robot that accepts the connection but never answers (thrashing, half-dead) would hang the
-    # whole job: the first contact gets a minute, then the robot is reported and the rest go on.
+    # The scan may be old: the address must still answer as this robot. A robot that accepts the
+    # connection but never answers (thrashing, half-dead) would hang the whole job: the first
+    # contact gets a minute, then the robot is reported and the rest go on.
+    - name: Ask the robot for its hostname
+      ansible.builtin.raw: hostname
+      register: hostname_now
+      changed_when: false
+      timeout: 60
+
+    - name: Stop when the address answers as another robot
+      ansible.builtin.assert:
+        that: hostname_now.stdout | trim == inventory_hostname
+        fail_msg: >-
+          {{ ansible_host }} answers as {{ hostname_now.stdout | trim }}, not {{ inventory_hostname }}:
+          the addresses changed since the last scan. Run "0. Scan" and this job again.
+        quiet: true
+
     - name: Look for /etc/robotont/facts.json
       ansible.builtin.stat:
         path: /etc/robotont/facts.json
@@ -83,12 +111,30 @@
         src: /etc/robotont/facts.json
       register: facts_raw
       when: facts_file.stat.exists
-      timeout: 60
 
     - name: Keep the type and the camera flag
+      block:
+        - name: Parse the facts file
+          ansible.builtin.set_fact:
+            robotont_setup_done: "{{ facts_file.stat.exists }}"
+            robotont_facts: "{{ (facts_raw.content | b64decode | from_json) if facts_file.stat.exists else {} }}"
+      rescue:
+        - name: Stop on a facts file that is not valid JSON
+          ansible.builtin.fail:
+            msg: "/etc/robotont/facts.json on {{ inventory_hostname }} is not valid JSON: run 1. Setup Ubuntu again."
+
+    - name: Check the facts file
+      ansible.builtin.assert:
+        that:
+          - robotont_facts is mapping
+          - not robotont_setup_done or robotont_facts.generation | default('') in ['3lite', '3']
+        fail_msg: "/etc/robotont/facts.json on {{ inventory_hostname }} is not what 1. Setup Ubuntu writes: run it again."
+        quiet: true
+
+    - name: Apply the recorded camera flag (an extra variable -e robotont_camera=... still wins)
       ansible.builtin.set_fact:
-        robotont_setup_done: "{{ facts_file.stat.exists }}"
-        robotont_facts: "{{ (facts_raw.content | b64decode | from_json) if facts_file.stat.exists else {} }}"
+        robotont_camera: "{{ robotont_facts.camera | default(false) | bool }}"
+      when: robotont_setup_done
 
     - name: Skip a robot that is not set up (under "all robots")
       ansible.builtin.debug:

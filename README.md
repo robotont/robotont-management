@@ -166,7 +166,8 @@ hostname, the camera is detected, the password comes from `server/.env`.
 |---|---|---|
 | Robot | All robots, or one robot from the last scan | `robotont-51` |
 | Robots (optional) | Several robots by number; wins over the dropdown | `7 8 51`, `7-11` |
-| Type | Pi (Raspberry Pi 5, Robotont 3 Lite) or NUC (Intel NUC, Robotont 3) | `Pi` |
+| Type | A robot set up before keeps its type; for a new robot choose Pi (Raspberry Pi 5, Robotont 3 Lite) or NUC (Intel NUC, Robotont 3) | `as recorded` |
+| Camera | A robot set up before keeps its flag; a new Lite robot is probed for the IMX500; `yes` or `no` overrides | `as recorded` |
 
 ### 2. Deploy
 
@@ -177,7 +178,7 @@ first deploy the robot pulls its images (about 4 GB) and starts the `driver` sta
 |---|---|---|
 | Robot | All robots that are set up, or one robot | `all robots` |
 | Robots (optional) | Several robots by number; wins over the dropdown | `7 8 51`, `7-11` |
-| Internet access | Untick for a robot that cannot reach GitHub: nothing is pulled or built, the images already on the robot are used | ticked |
+| Internet access | `no` for a robot that cannot reach GitHub: nothing is pulled or built, the images already on the robot are used | `yes` |
 
 ### 3. Switch stack
 
@@ -186,6 +187,7 @@ Stops the active stack and starts another one. The change survives a reboot.
 | Input | Meaning | Example |
 |---|---|---|
 | Robot | All robots, or one | `robotont-51` |
+| Robots (optional) | Several robots by number; wins over the dropdown | `7 8 51`, `7-11` |
 | Stack | A stack from the repository; `host` runs the ROS installed on the robot itself (old robots) | `driver`, `demo-example` |
 
 ### 4. Run image
@@ -198,10 +200,10 @@ repository under `robot/stacks/`.
 | Input | Meaning | Example |
 |---|---|---|
 | Robot | All robots, or one | `robotont-51` |
+| Robots (optional) | Several robots by number; wins over the dropdown | `7 8 51`, `7-11` |
 | Image | The image to run | `traefik/whoami:v1.11.0`, `ghcr.io/org/app:tag` |
 | Name | The stack name (lowercase letters, digits, hyphens); empty takes it from the image | `whoami` |
 | Command | Replaces the command of the image; empty keeps it | `ros2 run demo_nodes_cpp talker` |
-| Hardware access | `yes` mounts `/dev` and allows the mainboard, lidar and gamepad | `no` |
 
 ### Without a job
 
@@ -211,8 +213,8 @@ repository under `robot/stacks/`.
 - **Change the type** of a robot: run "1. Setup Ubuntu" again with the other type.
 - **Bring in an old robot** with ROS installed on it: its hostname must be `robotont-N`; then
   "0. Scan", "1. Setup Ubuntu", "2. Deploy". Its ROS stays usable as the stack `host`.
-- **Change the camera flag** of a robot: edit `camera` in `/etc/robotont/facts.json` on the
-  robot and run "2. Deploy" again.
+- **Change the camera flag** of a robot: run "1. Setup Ubuntu" with Camera `yes` or `no`,
+  then "2. Deploy".
 
 ## The dashboard
 

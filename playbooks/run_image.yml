@@ -13,11 +13,6 @@
 #           device cgroup rules of the driver stack (mainboard, lidar, gamepad): one setting for
 #           every image; a conflict between two stacks on one device shows up in the monitoring.
 #   CLI:    ansible-playbook playbooks/run_image.yml -K -e robot=robotont-123 -e image=traefik/whoami:v1.11.0
-- name: Select the robots
-  ansible.builtin.import_playbook: select.yml
-  vars:
-    require_setup: true
-
 - name: Check the inputs
   hosts: localhost
   gather_facts: false
@@ -31,9 +26,11 @@
           Needed: image, a reference such as traefik/whoami:v1.11.0 or ghcr.io/org/app:tag (no spaces).
         quiet: true
 
+    # Into stack_name, not stack: the dialog's Name may arrive as an empty extra variable, which
+    # would shadow a fact of the same name.
     - name: Derive the stack name from the image when none was given
       ansible.builtin.set_fact:
-        stack: >-
+        stack_name: >-
           {{ (stack | default('') | trim) if (stack | default('') | trim | length > 0) else
              (image | regex_replace('@sha256:[0-9a-f]+$', '') | regex_replace(':[^/]+$', '') | basename
               | lower | regex_replace('[^a-z0-9-]', '-') | regex_replace('^-+', '') | truncate(63, true, '', 0)) }}
@@ -48,27 +45,26 @@
     - name: Check the stack name
       ansible.builtin.assert:
         that:
-          - stack is match('^[a-z0-9][a-z0-9-]{0,62}$')
-          - stack not in (repo_stacks.files | map(attribute='path') | map('basename') | list)
+          - stack_name is match('^[a-z0-9][a-z0-9-]{0,62}$')
+          - stack_name not in (repo_stacks.files | map(attribute='path') | map('basename') | list)
         fail_msg: >-
-          Name '{{ stack }}' is not usable: use [a-z0-9-], up to 63 characters, and not the name
+          Name '{{ stack_name }}' is not usable: use [a-z0-9-], up to 63 characters, and not the name
           of a repository stack ({{ repo_stacks.files | map(attribute='path') | map('basename')
           | reject('match', '^_') | sort | join(', ') }}).
         quiet: true
 
-    - name: Hand the stack name to the selected robots
-      ansible.builtin.add_host:
-        name: "{{ item }}"
-        stack: "{{ stack }}"
-      loop: "{{ groups['ready'] | default([]) }}"
-      changed_when: false
+- name: Select the robots
+  ansible.builtin.import_playbook: select.yml
+  vars:
+    require_setup: true
 
 - name: Run the image on the robot
   hosts: ready
   become: true
   vars:
     stack_wait_seconds: 60
-    stack_dir: "/srv/robotont/stacks/{{ stack }}"
+    stack_name: "{{ hostvars['localhost']['stack_name'] }}"
+    stack_dir: "/srv/robotont/stacks/{{ stack_name }}"
   tasks:
     - name: Check that the container runtime is deployed
       ansible.builtin.stat:
@@ -102,13 +98,13 @@
           register: compose_file
 
         - name: Validate the stack on the robot
-          ansible.builtin.command: /usr/local/bin/robotont-stack check {{ stack | quote }}
+          ansible.builtin.command: /usr/local/bin/robotont-stack check {{ stack_name | quote }}
           become: true
           become_user: "{{ robotont_user }}"
           changed_when: false
 
         - name: Pull the image as the robot user (the robot needs internet) {{ image }}
-          ansible.builtin.command: /usr/local/bin/robotont-stack pull {{ stack | quote }}
+          ansible.builtin.command: /usr/local/bin/robotont-stack pull {{ stack_name | quote }}
           become: true
           become_user: "{{ robotont_user }}"
           register: image_pull
@@ -123,7 +119,7 @@
         - name: Report the failure
           ansible.builtin.fail:
             msg: >-
-              Could not prepare stack '{{ stack }}' from {{ image }}; '{{ current_stack.stdout }}'
+              Could not prepare stack '{{ stack_name }}' from {{ image }}; '{{ current_stack.stdout }}'
               keeps running. {{ ((image_pull.stdout_lines | default([])) + (image_pull.stderr_lines | default([])))
               | map('trim') | reject('equalto', '') | join(' | ') }}
 
@@ -133,7 +129,7 @@
 
     - name: Activate the stack
       ansible.builtin.copy:
-        content: "{{ stack }}\n"
+        content: "{{ stack_name }}\n"
         dest: /etc/robotont/stack
         owner: "{{ robotont_user }}"
         group: "{{ robotont_user }}"
@@ -169,7 +165,7 @@
     - name: Report
       ansible.builtin.debug:
         msg: >-
-          {{ inventory_hostname }}: {{ current_stack.stdout }} -> {{ stack }}
+          {{ inventory_hostname }}: {{ current_stack.stdout }} -> {{ stack_name }}
           ({{ image }}).
           Back to the bringup: 3. Switch stack driver. Re-activate later: 4. Run image with the same name.
           {{ stack_status.stdout }}

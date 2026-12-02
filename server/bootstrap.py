@@ -9,7 +9,7 @@ from docker compose (service "bootstrap") once Semaphore is healthy. Two more co
 
   bootstrap.py                                   apply the configuration
   bootstrap.py dropdowns                         refresh only the dropdowns of the templates (robots,
-                                                 stacks); "0. Scan" and "1. Setup Ubuntu" call this
+                                                 stacks); "0. Scan" (and Setup, when a robot moved) call this
                                                  inside the Semaphore container
   bootstrap.py run "2. Deploy" --var robot=all   run a template and print its output, for scripted
                                                  tests (--var key=value answers a dialog field)
@@ -157,7 +157,8 @@ def refresh_dropdowns(api):
 
 def configure(api):
     print(f"bootstrap: configuring {URL} as {ADMIN}")
-    pid = ensure(api, "project", "/api/projects", PROJECT, {"name": PROJECT, "alert": False},
+    # max_parallel_tasks 1: jobs queue, so no two of them touch one robot or the state files at once.
+    pid = ensure(api, "project", "/api/projects", PROJECT, {"name": PROJECT, "alert": False, "max_parallel_tasks": 1},
                  item_path="/api/project")
     keys = f"/api/project/{pid}/keys"
 
@@ -192,7 +193,10 @@ def configure(api):
     inv_id = ensure(api, "inventory", f"/api/project/{pid}/inventory", INVENTORY_NAME, inv_body)
 
     env_id = ensure(api, "environment", f"/api/project/{pid}/environment", ENV_NAME, {
-        "name": ENV_NAME, "project_id": pid, "json": json.dumps(EXTRA_VARS), "env": "{}"})
+        "name": ENV_NAME, "project_id": pid, "json": json.dumps(EXTRA_VARS),
+        # Environment variables of every task: "0. Scan" refreshes the dropdowns through the API
+        # from inside the task, which needs the admin password (server/.env ADMIN_PASSWORD).
+        "env": json.dumps({"SEMAPHORE_URL": URL, "SEMAPHORE_ADMIN": ADMIN, "SEMAPHORE_ADMIN_PASSWORD": ADMIN_PW})})
     print(f"  environment  variables: {', '.join(EXTRA_VARS) or 'none set (ROBOT_PASSWORD empty)'}")
 
     templates = load_templates()

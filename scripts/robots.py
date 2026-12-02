@@ -13,13 +13,16 @@ type and the camera flag live on the robot itself (/etc/robotont/facts.json, wri
                                 prints the list and the robots that are gone since the last scan
     robots.py choices           JSON dropdown entries for Semaphore: "all robots", then every robot
     robots.py inventory         Ansible dynamic inventory: every scanned robot, group "scanned"
+    robots.py moved NAME ADDRESS  record the address a robot answers at now (after its reboot)
     robots.py forget NAME       remove a robot from the scan result and the Prometheus targets
 """
+import fcntl
 import ipaddress
 import json
 import os
 import re
 import sys
+import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import prometheus_targets  # noqa: E402
@@ -76,10 +79,35 @@ def networks():
     return out
 
 
+class locked:
+    """One writer at a time on a state file (two jobs may run at once): a lock file next to it."""
+    def __init__(self, path):
+        self.path = path + ".lock"
+    def __enter__(self):
+        os.makedirs(os.path.dirname(self.path), exist_ok=True)
+        self.fd = open_shared_lock(self.path)
+        fcntl.flock(self.fd, fcntl.LOCK_EX)
+    def __exit__(self, *exc):
+        fcntl.flock(self.fd, fcntl.LOCK_UN)
+        os.close(self.fd)
+
+
+def open_shared_lock(path):
+    """Open (create) a lock file that every uid can lock: the host user and the container's user
+    (1001 or root) take turns on the same state files, so the file must be world-writable
+    whatever the creator's umask."""
+    old = os.umask(0)
+    try:
+        return os.open(path, os.O_CREAT | os.O_RDWR, 0o666)
+    finally:
+        os.umask(old)
+
+
 def write_atomic(path, content):
+    """Replace the file; the temporary name is unique, so a dead writer of another uid leaves no trap."""
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = path + ".tmp"
-    with open(tmp, "w") as f:
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=os.path.basename(path) + ".")
+    with os.fdopen(fd, "w") as f:
         f.write(content)
     os.chmod(tmp, 0o644)
     os.replace(tmp, path)
@@ -89,13 +117,20 @@ def scanned(found):
     """Record a scan result: the list is replaced. Returns report lines."""
     import time
     now = time.strftime("%Y-%m-%d %H:%M")
-    before = discovered()
-    entries = {item["name"]: {"address": item["address"], "seen": now}
-               for item in sorted(found, key=lambda i: robot_number(i["name"]) or 999) if robot_number(item["name"])}
-    write_atomic(DISCOVERED_FILE, json.dumps(entries, indent=2) + "\n")
+    lines, entries, twice, ignored = [], {}, [], []
+    with locked(DISCOVERED_FILE):
+        before = discovered()
+        for item in sorted(found, key=lambda i: robot_number(i["name"]) or 999):
+            name = item["name"]
+            if not robot_number(name):
+                ignored.append(f"{name} ({item['address']})")
+            elif name in entries:
+                twice.append(f"{name} also answers at {item['address']} (kept {entries[name]['address']})")
+            else:
+                entries[name] = {"address": item["address"], "seen": now}
+        write_atomic(DISCOVERED_FILE, json.dumps(entries, indent=2) + "\n")
     moved = prometheus_targets.update_addresses({n: e["address"] for n, e in entries.items()})
     scraped = prometheus_targets.addresses()
-    lines = []
     for name, entry in entries.items():
         state = "set up" if name in scraped else "new: run 1. Setup Ubuntu"
         if name in moved:
@@ -104,7 +139,24 @@ def scanned(found):
     for name in by_number(set(before) - set(entries)):
         lines.append(f"  {name:<14} {'':<16} gone since the last scan (no longer offered to the jobs"
                      + ("; still on the dashboard)" if name in scraped else ")"))
+    lines += [f"  {t}" for t in twice]
+    lines += [f"  ignored: {n}: a robot is robotont-N with N from 1 to 254, no leading zero" for n in ignored]
     return lines
+
+
+def moved(name, address):
+    """A robot answers at a new address (found again after its reboot): update the list."""
+    if not robot_number(name):
+        raise SystemExit(f"not a robot name: {name}")
+    with locked(DISCOVERED_FILE):
+        found = discovered()
+        if name not in found or found[name]["address"] == address:
+            return f"  {name}: at {address}"
+        old = found[name]["address"]
+        found[name]["address"] = address
+        write_atomic(DISCOVERED_FILE, json.dumps(found, indent=2) + "\n")
+    prometheus_targets.update_addresses({name: address})
+    return f"  {name}: moved from {old} to {address} (list and dashboard updated)"
 
 
 def forget(name):
@@ -112,11 +164,12 @@ def forget(name):
     if not robot_number(name):
         raise SystemExit(f"not a robot name: {name}")
     lines = []
-    found = discovered()
-    if name in found:
-        del found[name]
-        write_atomic(DISCOVERED_FILE, json.dumps(found, indent=2) + "\n")
-        lines.append(f"  {name}: removed from the scan result (a new scan lists it again)")
+    with locked(DISCOVERED_FILE):
+        found = discovered()
+        if name in found:
+            del found[name]
+            write_atomic(DISCOVERED_FILE, json.dumps(found, indent=2) + "\n")
+            lines.append(f"  {name}: removed from the scan result (a new scan lists it again)")
     lines.append(prometheus_targets.remove(name))
     return lines
 
@@ -151,6 +204,8 @@ def main(argv):
         print(json.dumps(choices(), indent=2))
     elif argv == ["inventory"]:
         print(json.dumps(inventory(), indent=2))
+    elif argv[:1] == ["moved"] and len(argv) == 3:
+        print(moved(argv[1], argv[2]))
     elif argv[:1] == ["forget"] and len(argv) == 2:
         print("\n".join(forget(argv[1])))
     else:

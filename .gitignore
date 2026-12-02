@@ -14,6 +14,7 @@ __pycache__/
 
 # Prometheus targets, the record of every robot set up (scripts/prometheus_targets.py)
 server/prometheus/targets/*.json
+server/prometheus/targets/*.lock
 
 # Runtime state written by the server and the jobs: this machine's networks, the scan result
 server/state/

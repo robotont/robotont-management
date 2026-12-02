@@ -256,3 +256,42 @@
   loop:
     - /usr/local/bin/robotont-workspace
     - /etc/sudoers.d/robotont-workspace
+
+# Last: without its images the service restarts forever. Everything else is in place, so
+# "3. Switch stack" to a stack whose images are on the robot works; say so instead of "deployed".
+- name: Read the active stack
+  ansible.builtin.command: /usr/local/bin/robotont-stack current
+  changed_when: false
+  failed_when: false
+  register: active_stack
+
+- name: List the images of the active stack
+  ansible.builtin.shell: >-
+    set -o pipefail;
+    docker compose --env-file /etc/robotont/robotont.env
+    -f {{ robotont_root }}/stacks/{{ active_stack.stdout | trim }}/compose.yaml config --images | sort -u
+  args:
+    executable: /bin/bash
+  become: true
+  become_user: "{{ robotont_user }}"
+  changed_when: false
+  failed_when: false
+  register: active_images
+  when: active_stack.stdout | trim | length > 0 and active_stack.stdout | trim != 'host'
+
+- name: Look for them on the robot
+  ansible.builtin.command: docker image inspect --format '{% raw %}{{.Id}}{% endraw %}' {{ item }}
+  changed_when: false
+  failed_when: false
+  register: image_present
+  loop: "{{ active_images.stdout_lines | default([]) }}"
+
+- name: Stop when an image of the active stack is missing
+  ansible.builtin.assert:
+    that: image_present.results | default([]) | rejectattr('skipped', 'defined') | selectattr('rc', 'ne', 0) | list | length == 0
+    fail_msg: >-
+      {{ inventory_hostname }}: the stack '{{ active_stack.stdout | trim }}' needs
+      {{ image_present.results | default([]) | rejectattr('skipped', 'defined') | selectattr('rc', 'ne', 0) | map(attribute='item') | join(', ') }},
+      which is not on the robot. Run "2. Deploy" with internet access, or "3. Switch stack" to a
+      stack whose images are on the robot.
+    quiet: true

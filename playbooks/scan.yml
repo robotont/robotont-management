@@ -74,10 +74,10 @@
         found: >-
           {{ found | default([])
              + ([{'name': hostvars[item].robot_name.stdout | trim, 'address': hostvars[item].ansible_host}]
-             if (hostvars[item].robot_name.stdout | default('') | trim) is match('^robotont-[0-9]+$') else []) }}
+             if (hostvars[item].robot_name.stdout | default('') | trim) is match('^robotont-') else []) }}
         others: >-
           {{ others | default([]) + ([hostvars[item].ansible_host]
-             if not (hostvars[item].robot_name.stdout | default('') | trim) is match('^robotont-[0-9]+$') else []) }}
+             if not (hostvars[item].robot_name.stdout | default('') | trim) is match('^robotont-') else []) }}
       loop: "{{ groups['candidates'] | default([]) }}"
 
     - name: Write the scan result for scripts/robots.py
@@ -97,7 +97,8 @@
       ansible.builtin.command: python3 {{ playbook_dir }}/../server/bootstrap.py dropdowns
       register: dropdowns
       changed_when: false
-      failed_when: false          # a run from the command line has no Semaphore to talk to
+      failed_when: false
+      when: lookup('env', 'SEMAPHORE_ADMIN_PASSWORD') | length > 0     # only inside a Semaphore task
 
     - name: Robots
       ansible.builtin.debug:
@@ -106,7 +107,9 @@
               ~ '. Robots (robotont-N.local works where your computer resolves mDNS):']
              + recorded.stdout_lines
              + ([('Dropdowns refreshed: reload the page before the next job.')
-                 if dropdowns.rc == 0 else 'Dropdowns not refreshed (no Semaphore API here).']) }}
+                 if dropdowns.rc | default(1) == 0 else
+                 'Dropdowns not refreshed: ' ~ ((dropdowns.stdout_lines | default([]) + dropdowns.stderr_lines | default([]))
+                                                | last | default('a run outside Semaphore; reload the page after the next scan there'))]) }}
 
     - name: Other SSH hosts
       ansible.builtin.debug:

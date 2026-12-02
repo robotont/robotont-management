@@ -10,10 +10,12 @@ Standard library only; runs inside the Semaphore container and on the host.
     prometheus_targets.py remove NAME
     prometheus_targets.py list                         name and address per line
 """
+import fcntl
 import json
 import os
 import re
 import sys
+import tempfile
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 TARGETS_FILE = os.path.join(ROOT, "server", "prometheus", "targets", "robots.json")
@@ -28,13 +30,29 @@ def load():
         return []
 
 
+class locked:
+    """One writer at a time (two jobs may run at once): a lock file next to the targets."""
+    def __enter__(self):
+        os.makedirs(os.path.dirname(TARGETS_FILE), exist_ok=True)
+        old = os.umask(0)       # every uid (host user, container user, root) must be able to lock
+        try:
+            self.fd = os.open(TARGETS_FILE + ".lock", os.O_CREAT | os.O_RDWR, 0o666)
+        finally:
+            os.umask(old)
+        fcntl.flock(self.fd, fcntl.LOCK_EX)
+    def __exit__(self, *exc):
+        fcntl.flock(self.fd, fcntl.LOCK_UN)
+        os.close(self.fd)
+
+
 def save(targets):
-    """Replace the file (it may belong to another uid; the directory is writable)."""
+    """Replace the file (it may belong to another uid; the directory is writable; the temporary
+    name is unique so that a dead writer of another uid leaves no trap)."""
     targets = sorted(targets, key=lambda t: int(t["labels"].get("robotont_id", 0) or 0))
     content = json.dumps(targets, indent=2) + "\n"
     os.makedirs(os.path.dirname(TARGETS_FILE), exist_ok=True)
-    tmp = TARGETS_FILE + ".tmp"
-    with open(tmp, "w") as f:
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(TARGETS_FILE), prefix="robots.json.")
+    with os.fdopen(fd, "w") as f:
         f.write(content)
     os.chmod(tmp, 0o644)
     os.replace(tmp, TARGETS_FILE)
@@ -46,32 +64,35 @@ def addresses():
 
 
 def add(name, address, generation):
-    targets = [t for t in load() if t["labels"].get("robot") != name]
-    targets.append({"targets": [f"{address}:{PORT}"],
-                    "labels": {"robot": name, "robotont_id": re.sub(r"^robotont-", "", name), "generation": generation}})
-    save(targets)
+    with locked():
+        targets = [t for t in load() if t["labels"].get("robot") != name]
+        targets.append({"targets": [f"{address}:{PORT}"],
+                        "labels": {"robot": name, "robotont_id": re.sub(r"^robotont-", "", name), "generation": generation}})
+        save(targets)
     return f"  {name}: scraped at {address}"
 
 
 def remove(name):
-    targets = load()
-    kept = [t for t in targets if t["labels"].get("robot") != name]
-    if len(kept) != len(targets):
-        save(kept)
-        return f"  {name}: removed from the Prometheus targets"
+    with locked():
+        targets = load()
+        kept = [t for t in targets if t["labels"].get("robot") != name]
+        if len(kept) != len(targets):
+            save(kept)
+            return f"  {name}: removed from the Prometheus targets"
     return f"  {name}: not a Prometheus target"
 
 
 def update_addresses(found):
     """found: name -> address from a scan. Returns the names whose address changed."""
-    targets, moved = load(), []
-    for t in targets:
-        name = t["labels"].get("robot")
-        if name in found and t["targets"][0] != f"{found[name]}:{PORT}":
-            t["targets"] = [f"{found[name]}:{PORT}"]
-            moved.append(name)
-    if moved:
-        save(targets)
+    with locked():
+        targets, moved = load(), []
+        for t in targets:
+            name = t["labels"].get("robot")
+            if name in found and t["targets"][0] != f"{found[name]}:{PORT}":
+                t["targets"] = [f"{found[name]}:{PORT}"]
+                moved.append(name)
+        if moved:
+            save(targets)
     return moved
 
 

@@ -28,7 +28,7 @@ then the one-shot service `bootstrap`, which waits for the API and creates or up
 | Key | `none` | for the local repository |
 | Repository | robotont-management | local path `/repositories/robotont-management` (this working tree, bind-mounted, submodules included), branch `main` |
 | Inventory | robots | type File, the directory `inventory/` (groups, the dynamic `scanned.py`, group_vars), user credentials `peko-ssh`, sudo credentials `peko-sudo` |
-| Environment | robotont-secrets | extra variables `wifi_pass`, `wifi_hotspot_password`, `wifi_client_ssid`, `wifi_client_password` (those set in `.env`) |
+| Environment | robotont-secrets | extra variable `robot_password` (server/.env ROBOT_PASSWORD); task environment variables SEMAPHORE_URL, SEMAPHORE_ADMIN, SEMAPHORE_ADMIN_PASSWORD, so that "0. Scan" can refresh the dropdowns through the API from inside the task |
 | Templates | the tasks below | from `server/templates.json`; the Stack dropdown from `robot/stacks`; templates not listed there are removed |
 
 Until 2026-12-01 the bootstrap also patched the upstream submodules for "Setup ROS (legacy)";
@@ -98,18 +98,34 @@ a scan finds it again. There are no enrolment files any more.
 
 What the server does not know, the robot carries: "1. Setup Ubuntu" writes
 `/etc/robotont/facts.json` (`generation`, `camera`) on the robot. `playbooks/select.yml`,
-imported by every job, turns the inputs into the run-time group `robots` (the dropdown `robot`:
-"all" or one; the text `robots`: numbers, lists and ranges such as `7 8 51` or `7-11`, winning
-over the dropdown; unknown numbers stop the job), reads the facts file, puts the set-up robots
-into their type group (so `inventory/group_vars` apply) and into `ready`, the group the jobs
-run on. With `require_setup` (jobs 2 to 4) a named robot without the file stops the job, and
-under "all robots" it is skipped with a message. Setup reads the file too: a robot set up before
-keeps its camera flag and, without a type in the dialog, its type.
+imported by every job, turns the inputs into the run-time group `robots`: the dropdown `robot`
+("all", the default, or one) or the text `robots` (numbers, lists and ranges such as `7 8 51`
+or `7-11`, winning over the dropdown; a reversed range stops the job, a number that is not in
+the last scan is skipped with a message, `034` means 34). Then, per robot: the address must
+still answer as that robot (`hostname` over SSH; the scan may be old, and after a DHCP
+reshuffle a name could point at another robot), the facts file is read and checked (a broken
+file stops the job with a clear message), the recorded camera flag becomes `robotont_camera`,
+the set-up robots go into their type group (so `inventory/group_vars` apply) and into `ready`,
+the group the jobs run on. With `require_setup` (jobs 2 to 4) a named robot without the file
+stops the job, and under "all robots" it is skipped with a message.
+
+Setup's own inputs: Type (`auto`, the default: a robot set up before keeps its type, a new one
+gets it from the hardware; or Pi/NUC) and Camera (`auto`: keep the recorded flag, probe a new
+Lite robot; or yes/no). A robot that came back from the reboot with a new address is recorded
+in the list by Setup (`robots.py moved`) and the dropdowns are refreshed, so the next job finds
+it. Deploy ends with a check that the images of the active stack are on the robot; if not, the
+job fails with the message (the service and the switch tool are already in place, so
+"3. Switch stack" to a stack whose images are there works).
 
 The dashboard is the long-term record: `server/prometheus/targets/robots.json` keeps every
 robot ever set up (notes/10). The dropdowns (`scripts/robots.py choices`) are "all robots" plus
 every scanned robot with its address; "0. Scan" refreshes them through the API, so reload the
-page after a scan.
+page after a scan (the Scan job's description says so).
+
+Two jobs never run at once: the project has `max_parallel_tasks: 1`, so tasks queue. The state
+files (`server/state/robots.json`, the Prometheus targets) are written under a file lock with a
+unique temporary name, so a run from a terminal and a task in the container cannot corrupt
+them either.
 
 ## From a terminal
 

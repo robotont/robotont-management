@@ -5,11 +5,11 @@
 # Inputs (Semaphore dialog, or -e on the command line; see select.yml):
 #   robot          the dropdown: "all" (every robot of the last scan) or one robot name
 #   robots         optional: numbers, lists and ranges such as "7 8 51" or "7-11"
-#   robotont_type  3lite (Raspberry Pi, Robotont 3 Lite) or 3 (Intel NUC, Robotont 3). Chosen in
-#                  the dialog; on the command line it may be left out: a robot set up before
-#                  keeps its type, a new one gets it from the hardware.
-# The robot number is the N of the hostname set in Raspberry Pi Imager; the IMX500 camera is
-# detected on a new Lite robot (a robot set up before keeps its flag; -e robotont_camera=... wins).
+#   robotont_type  auto (default: a robot set up before keeps its type, a new one gets it from
+#                  the hardware), 3lite (Raspberry Pi, Robotont 3 Lite) or 3 (Intel NUC, Robotont 3)
+#   camera         auto (default: a robot set up before keeps its flag, a new Lite robot is
+#                  probed for the IMX500), yes or no
+# The robot number is the N of the hostname set in Raspberry Pi Imager.
 # The type and the camera flag are recorded on the robot (/etc/robotont/facts.json) for the
 # other jobs; nothing about the robot is stored on the server except its Prometheus target.
 # The robot password (sudo, hotspot) comes from server/.env through Semaphore, or -K and
@@ -31,10 +31,12 @@
   hosts: robots
   gather_facts: true
   tasks:
-    - name: Check the type
+    - name: Check the type and the camera inputs
       ansible.builtin.assert:
-        that: robotont_type | default('3lite') in ['3lite', '3']
-        fail_msg: "robotont_type must be 3lite (Raspberry Pi) or 3 (Intel NUC)."
+        that:
+          - robotont_type | default('auto') in ['auto', '3lite', '3']
+          - camera | default('auto') | string | lower in ['auto', 'yes', 'no', 'true', 'false']
+        fail_msg: "robotont_type must be auto, 3lite (Raspberry Pi) or 3 (Intel NUC); camera auto, yes or no."
         quiet: true
 
     - name: Run id as root
@@ -58,17 +60,18 @@
         quiet: true
 
     # The type decides the group, and the group its variables (inventory/group_vars): robotont_type
-    # from the dialog (3lite = Raspberry Pi, 3 = Intel NUC); without it, what the robot recorded at
-    # its last setup, else the hardware. The test fleet of x86 VMs (test/fleet/fleet.sh) is set up
-    # as Lite robots with robotont_type=3lite.
+    # from the dialog (3lite = Raspberry Pi, 3 = Intel NUC); "auto" or nothing: what the robot
+    # recorded at its last setup, else the hardware. The test fleet of x86 VMs (test/fleet/fleet.sh)
+    # is set up as Lite robots with robotont_type=3lite.
+    - name: Decide the type
+      ansible.builtin.set_fact:
+        chosen_type: >-
+          {{ robotont_type if robotont_type | default('auto') != 'auto'
+             else robotont_facts.generation | default('3lite' if ansible_facts.architecture == 'aarch64' else '3') }}
+
     - name: Put the robot into its type group (group_vars give it robotont_generation and the rest)
       ansible.builtin.group_by:
-        key: >-
-          {{ 'robotont_rpi'
-             if robotont_type
-                | default(robotont_facts.generation
-                          | default('3lite' if ansible_facts.architecture == 'aarch64' else '3')) == '3lite'
-             else 'robotont_nuc' }}
+        key: "{{ 'robotont_rpi' if chosen_type == '3lite' else 'robotont_nuc' }}"
       changed_when: false
 
 # Ubuntu Server (no desktop) lacks what the upstream jazzy-rpi playbook assumes. No-op once done.
@@ -131,8 +134,8 @@
         /var/lib/dpkg/lock > /dev/null 2>&1; do sleep 5; done'
       changed_when: false
     # The IMX500 AI camera shows up as an I2C device or a video node called imx500 once its
-    # overlay is loaded. A robot set up before keeps the flag it recorded (/etc/robotont/facts.json);
-    # -e robotont_camera=true|false wins over both.
+    # overlay is loaded. The dialog's camera yes/no wins; "auto": a robot set up before keeps the
+    # flag it recorded (/etc/robotont/facts.json), a new Lite robot is probed.
     - name: Look for the IMX500 camera
       ansible.builtin.shell: >-
         grep -qis imx500 /sys/bus/i2c/devices/*/name /sys/class/video4linux/*/name
@@ -142,10 +145,11 @@
       failed_when: false
       when: robotont_generation == '3lite'
 
-    - name: Decide the camera flag (an extra variable -e robotont_camera=... wins by precedence)
+    - name: Decide the camera flag
       ansible.builtin.set_fact:
         robotont_camera: >-
-          {{ robotont_facts.camera | default(false) | bool if robotont_setup_done | default(false) | bool
+          {{ (camera | string | lower in ['yes', 'true']) if camera | default('auto') | string | lower != 'auto'
+             else robotont_facts.camera | default(false) | bool if robotont_setup_done | default(false) | bool
              else (robotont_generation == '3lite' and camera_probe.rc | default(1) == 0) }}
   roles:
     - robotont_host
@@ -172,6 +176,16 @@
   vars:
     ansible_become: false        # written on the controller
   tasks:
+    # A robot that came back from the reboot with a new address (rediscover.yml) is recorded in
+    # the robot list, so that the next job finds it without a new scan.
+    - name: Record the address the robot answers at now
+      ansible.builtin.command: >-
+        python3 {{ playbook_dir }}/../scripts/robots.py moved {{ inventory_hostname }} {{ ansible_host }}
+      delegate_to: localhost
+      throttle: 1
+      register: moved
+      changed_when: "'moved' in moved.stdout"
+
     # Prometheus (server/compose.yaml) scrapes the robots listed in server/prometheus/targets/:
     # every robot ever set up, until it is removed (scripts/prometheus_targets.py).
     - name: Add the robot to the Prometheus targets
@@ -183,11 +197,21 @@
       register: target
       changed_when: false
 
+    - name: Refresh the robot dropdowns (the addresses in them) when a robot moved
+      ansible.builtin.command: python3 {{ playbook_dir }}/../server/bootstrap.py dropdowns
+      delegate_to: localhost
+      run_once: true
+      changed_when: false
+      failed_when: false
+      when:
+        - groups['robots'] | map('extract', hostvars, 'moved') | selectattr('changed') | list | length > 0
+        - lookup('env', 'SEMAPHORE_ADMIN_PASSWORD') | length > 0     # only inside a Semaphore task
+
     - name: Next step
       ansible.builtin.debug:
         msg: >-
           {{ inventory_hostname }} ({{ 'Robotont 3 Lite' if robotont_generation == '3lite' else 'Robotont 3' }},
-          camera {{ 'yes' if robotont_camera | bool else 'no' }}) set up at {{ ansible_host }}, on the dashboard.
+          camera {{ 'yes' if robotont_camera | bool else 'no' }}) set up at {{ ansible_host }}{{ ' (address changed, recorded)' if moved.changed else '' }}, on the dashboard.
           {{ 'Hotspot robotont-' ~ robotont_id ~ ' written.'
              if robot_password | default('') | length >= 8
              else 'No hotspot: the robot password is shorter than 8 characters (WPA2 minimum).' }}

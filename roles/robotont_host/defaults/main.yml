@@ -1,7 +1,7 @@
 ---
-# What robotont-setup did on the host besides ROS, so that a Docker-only robot needs no
-# "Setup ROS (legacy)": hostname, udev symlinks, device groups, Wi-Fi hotspot, Wi-Fi power
-# saving, firewall. Idempotent on robots that ran the upstream playbook.
+# What the upstream robotont-setup did on the host besides ROS, for a Docker-only robot:
+# hostname, udev symlinks, device groups, Wi-Fi hotspot, Wi-Fi power saving, firewall.
+# Idempotent on robots that ran the upstream playbook.
 robotont_user: peko
 robotont_hostname: "robotont-{{ robotont_id }}"
 robotont_hotspot_address: "192.168.200.{{ robotont_id }}/24"
