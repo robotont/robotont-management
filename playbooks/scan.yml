@@ -108,8 +108,9 @@
              + recorded.stdout_lines
              + ([('Dropdowns refreshed: reload the page before the next job.')
                  if dropdowns.rc | default(1) == 0 else
-                 'Dropdowns not refreshed: ' ~ ((dropdowns.stdout_lines | default([]) + dropdowns.stderr_lines | default([]))
-                                                | last | default('a run outside Semaphore; reload the page after the next scan there'))]) }}
+                 'Dropdowns not refreshed: '
+                 ~ ((dropdowns.stdout_lines | default([]) + dropdowns.stderr_lines | default([]))
+                    | last | default('a run outside Semaphore; reload the page after the next scan there'))]) }}
 
     - name: Other SSH hosts
       ansible.builtin.debug:

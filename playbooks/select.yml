@@ -33,7 +33,8 @@
     - name: Check the ranges (the smaller number first)
       ansible.builtin.assert:
         that: item.split('-')[0] | int <= item.split('-')[1] | int
-        fail_msg: "Range {{ item }}: write the smaller number first ({{ item.split('-')[1] }}-{{ item.split('-')[0] }})."
+        fail_msg: >-
+          Range {{ item }}: write the smaller number first ({{ item.split('-')[1] }}-{{ item.split('-')[0] }}).
         quiet: true
       loop: "{{ typed | select('match', '^[0-9]+-[0-9]+$') | list }}"
 
@@ -63,7 +64,8 @@
           - selected | unique | intersect(groups['scanned'] | default([])) | length > 0
         fail_msg: >-
           {{ 'No robot in the last scan' if selected | unique | length == 0 or robot | default('') == 'all'
-             else 'Not in the last scan: ' ~ (selected | unique | difference(groups['scanned'] | default([])) | join(', ')) }}.
+             else 'Not in the last scan: '
+                  ~ (selected | unique | difference(groups['scanned'] | default([])) | join(', ')) }}.
           Run "0. Scan" first: only the robots that answered are offered.
         quiet: true
 
@@ -128,7 +130,8 @@
         that:
           - robotont_facts is mapping
           - not robotont_setup_done or robotont_facts.generation | default('') in ['3lite', '3']
-        fail_msg: "/etc/robotont/facts.json on {{ inventory_hostname }} is not what 1. Setup Ubuntu writes: run it again."
+        fail_msg: >-
+          /etc/robotont/facts.json on {{ inventory_hostname }} is not what 1. Setup Ubuntu writes: run it again.
         quiet: true
 
     - name: Apply the recorded camera flag (an extra variable -e robotont_camera=... still wins)

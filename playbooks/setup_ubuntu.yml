@@ -211,7 +211,8 @@
       ansible.builtin.debug:
         msg: >-
           {{ inventory_hostname }} ({{ 'Robotont 3 Lite' if robotont_generation == '3lite' else 'Robotont 3' }},
-          camera {{ 'yes' if robotont_camera | bool else 'no' }}) set up at {{ ansible_host }}{{ ' (address changed, recorded)' if moved.changed else '' }}, on the dashboard.
+          camera {{ 'yes' if robotont_camera | bool else 'no' }}) set up at {{ ansible_host }}
+          {{ '(address changed, recorded)' if moved.changed else '' }}, on the dashboard.
           {{ 'Hotspot robotont-' ~ robotont_id ~ ' written.'
              if robot_password | default('') | length >= 8
              else 'No hotspot: the robot password is shorter than 8 characters (WPA2 minimum).' }}

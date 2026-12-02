@@ -287,11 +287,14 @@
   loop: "{{ active_images.stdout_lines | default([]) }}"
 
 - name: Stop when an image of the active stack is missing
+  vars:
+    missing_images: >-
+      {{ image_present.results | default([]) | rejectattr('skipped', 'defined')
+         | selectattr('rc', 'ne', 0) | map(attribute='item') | list }}
   ansible.builtin.assert:
-    that: image_present.results | default([]) | rejectattr('skipped', 'defined') | selectattr('rc', 'ne', 0) | list | length == 0
+    that: missing_images | length == 0
     fail_msg: >-
-      {{ inventory_hostname }}: the stack '{{ active_stack.stdout | trim }}' needs
-      {{ image_present.results | default([]) | rejectattr('skipped', 'defined') | selectattr('rc', 'ne', 0) | map(attribute='item') | join(', ') }},
+      {{ inventory_hostname }}: the stack '{{ active_stack.stdout | trim }}' needs {{ missing_images | join(', ') }},
       which is not on the robot. Run "2. Deploy" with internet access, or "3. Switch stack" to a
       stack whose images are on the robot.
     quiet: true
