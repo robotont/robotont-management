@@ -63,11 +63,15 @@
     # from the dialog (3lite = Raspberry Pi, 3 = Intel NUC); "auto" or nothing: what the robot
     # recorded at its last setup, else the hardware. The test fleet of x86 VMs (test/fleet/fleet.sh)
     # is set up as Lite robots with robotont_type=3lite.
+    # auto-detect on a new robot: a Raspberry Pi (arm64) is a Lite robot, an Intel machine a NUC,
+    # except a virtual machine, which is a test robot of the fleet (test/fleet) and takes the Lite path.
     - name: Decide the type
       ansible.builtin.set_fact:
         chosen_type: >-
           {{ robotont_type if robotont_type | default('auto') != 'auto'
-             else robotont_facts.generation | default('3lite' if ansible_facts.architecture == 'aarch64' else '3') }}
+             else robotont_facts.generation
+                  | default('3lite' if (ansible_facts.architecture == 'aarch64'
+                                        or ansible_facts.virtualization_role | default('') == 'guest') else '3') }}
 
     - name: Put the robot into its type group (group_vars give it robotont_generation and the rest)
       ansible.builtin.group_by:
@@ -208,11 +212,13 @@
         - lookup('env', 'SEMAPHORE_ADMIN_PASSWORD') | length > 0     # only inside a Semaphore task
 
     - name: Next step
+      vars:
+        moved_note: "{{ ' (address changed, recorded)' if moved.changed else '' }}"
       ansible.builtin.debug:
         msg: >-
           {{ inventory_hostname }} ({{ 'Robotont 3 Lite' if robotont_generation == '3lite' else 'Robotont 3' }},
-          camera {{ 'yes' if robotont_camera | bool else 'no' }}) set up at {{ ansible_host }}
-          {{ '(address changed, recorded)' if moved.changed else '' }}, on the dashboard.
+          camera {{ 'yes' if robotont_camera | bool else 'no' }}) set up at {{ ansible_host }}{{ moved_note }},
+          on the dashboard.
           {{ 'Hotspot robotont-' ~ robotont_id ~ ' written.'
              if robot_password | default('') | length >= 8
              else 'No hotspot: the robot password is shorter than 8 characters (WPA2 minimum).' }}

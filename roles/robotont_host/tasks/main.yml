@@ -41,11 +41,27 @@
     mode: "0644"
   notify: Reload udev
 
+# The Wi-Fi settings need NetworkManager: present on a Lite robot (roles/robotont_headless) and
+# on the Ubuntu Desktop image of a NUC. A machine without it (Ubuntu Server set up as a NUC)
+# gets everything else and a note, not a failure.
+- name: Look for NetworkManager
+  ansible.builtin.stat:
+    path: /etc/NetworkManager
+  register: network_manager
+
+- name: Note a robot without NetworkManager
+  ansible.builtin.debug:
+    msg: >-
+      {{ inventory_hostname }} has no NetworkManager: no hotspot and no Wi-Fi power setting.
+      A Raspberry Pi gets it from the Lite path (type Pi); a NUC runs the Ubuntu Desktop image.
+  when: not network_manager.stat.exists
+
 - name: Turn off Wi-Fi power saving
   ansible.builtin.copy:
     content: "[connection]\nwifi.powersave = 2\n"
     dest: /etc/NetworkManager/conf.d/default-wifi-powersave-on.conf
     mode: "0644"
+  when: network_manager.stat.exists
   notify: Reload NetworkManager
 
 - name: Read the firewall state
@@ -66,7 +82,7 @@
     owner: root
     group: root
     mode: "0600"
-  when: robotont_hotspot_password | length >= 8
+  when: network_manager.stat.exists and robotont_hotspot_password | length >= 8
   notify: Reload NetworkManager connections
 
 # The lab Wi-Fi is the profile written to the card by Raspberry Pi Imager (kept through the
@@ -75,4 +91,5 @@
   ansible.builtin.file:
     path: /etc/NetworkManager/system-connections/robotont-client.nmconnection
     state: absent
+  when: network_manager.stat.exists
   notify: Reload NetworkManager connections
