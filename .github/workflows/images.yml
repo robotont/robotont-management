@@ -74,7 +74,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: digest-${{ matrix.release }}-${{ matrix.arch }}
+          name: digest-${{ matrix.release }}_${{ matrix.arch }}    # "_": a release name contains "-"
           path: digests/*
           retention-days: 1
 
@@ -87,7 +87,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          pattern: digest-${{ matrix.release }}-*
+          pattern: digest-${{ matrix.release }}_*
           path: digests
           merge-multiple: true
 
