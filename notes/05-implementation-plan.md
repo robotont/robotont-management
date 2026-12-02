@@ -1,6 +1,6 @@
 # 05. Implementation plan
 
-> **Update 2026-09-23.** v1 ([06](06-v1-reproduce-current-setup.md)) runs the upstream
+> **Update (v1).** v1 ran the upstream
 > `robotont-setup` playbooks unchanged from the git submodule `external/robotont-setup`, which
 > replaces decision 3 below for now. The milestones of this document become the later phases of
 > the roadmap in 06, and `group_vars/robotonts.yml` is `group_vars/robots.yml` (the upstream

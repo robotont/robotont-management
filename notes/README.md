@@ -1,7 +1,7 @@
 # Working notes
 
 This directory holds the working notes of the project: analysis of the earlier repositories,
-design decisions, implementation plans, test logs and hard-won technical facts. They were written
+design decisions, implementation plans and hard-won technical facts. They were written
 during development, partly together with an AI assistant, and they are kept so that the next
 maintainer (human or assistant) can see why things are the way they are.
 
@@ -16,10 +16,10 @@ which does not link here on purpose. Nothing in this directory is needed to use 
 | `03-provisioning-steps-mapping.md` | where every provisioning step landed in the roles |
 | `04-software-firmware-versioning.md` | versioning, firmware options, monitoring signals |
 | `05-implementation-plan.md` | decisions, target layout, milestones |
-| `06-v1-reproduce-current-setup.md` | the legacy host-ROS path and its test log |
-| `07-container-runtime.md` | stacks, images, CI, monitoring hooks, runbook, the main test log |
+| `07-container-runtime.md` | stacks, images, CI, monitoring hooks, runbook |
 | `08-hardware-test-guide.md` | manual verification steps, known issues 1 to 10, troubleshooting table |
 | `10-monitoring.md` | node_exporter, Prometheus, Grafana, the dashboard, alert rules |
+| `11-mdns-and-addressing.md` | why mDNS is fragile, the scan-driven workflow, the test fleet |
 | `semaphore-setup.md` | what the Semaphore bootstrap creates, Linux host specifics, task fields |
 | `stacks.md` | the full rules for stack files and generated stacks |
 | `student-image.md` | the planned student image (not built) |

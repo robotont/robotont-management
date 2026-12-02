@@ -1,9 +1,8 @@
 # 08. Hardware test guide
 
 How to verify, by hand, the host setup of a robot through Semaphore (Part A) and the stacks
-on it (Part B, [07](07-container-runtime.md)); the legacy host-ROS path ([06](06-v1-reproduce-current-setup.md))
-is the optional tail of Part A. Every step lists the command, where to run it, what to expect
-and where to look when it fails. Record results in the test logs at the end of notes/06 and notes/07.
+on it (Part B, [07](07-container-runtime.md)). Every step lists the command, where to run it,
+what to expect and where to look when it fails. Results are not recorded in the repository.
 
 ## 0. Before you have a robot (can be done now)
 
@@ -71,8 +70,8 @@ so Ethernet or the client Wi-Fi profile.
 | B10 Monitoring | after "1. Setup Ubuntu" and "2. Deploy": `docker compose -f server/compose.yaml up -d` on the host, open http://localhost:3001 | the fleet table lists the robot `up` with its stack and release; with the mainboard and lidar fitted, `devices missing` is 0 and no `RobotontDeviceMissing` alert fires; unplug the mainboard: the alert fires within about a minute and `Mainboard` turns red in the robot's row | target `down`: `curl http://<robot>:9100/metrics` from the host (node_exporter), the firewall rule on a Linux bench (semaphore-setup.md), or a stale address in `server/prometheus/targets/robots.json` (re-run `scripts/prometheus_targets.py`) |
 | B8 Soak | leave the robot on `driver` for a week of normal use | `systemctl show robotont -p NRestarts` low, `docker inspect -f '{{.RestartCount}}' robotont-driver` low, no complaints from students | collect the journal and open an issue |
 
-Write date, robot, image id (`docker image inspect -f '{{.Id}}' ghcr.io/robotont/robotont-ros:<release>`)
-and results into the test log of notes/07.
+Note date, robot, image id (`docker image inspect -f '{{.Id}}' ghcr.io/robotont/robotont-ros:<release>`)
+and results outside the repository.
 
 ## Potential issues to test (found on 2026-09-26, robotont-123, Ubuntu Server on a Pi 5)
 

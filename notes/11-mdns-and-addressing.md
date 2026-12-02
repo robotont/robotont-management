@@ -1,8 +1,7 @@
 # mDNS and robot addressing: what can fail, and what is robust
 
-Working note, 2026-11-30, after the lab incident with robotont-51 on 2026-11-19 (notes/07 and the
-session log): the robot's name did not resolve, the Setup job timed out after the Wi-Fi
-handover, and the robot was never enrolled.
+Working note, written after a lab incident: a robot's name did not resolve, the Setup job
+timed out after the Wi-Fi handover, and the robot was never set up.
 
 ## Where mDNS is used today
 
@@ -39,8 +38,8 @@ Network:
 - Access points that isolate clients (phone hotspots, guest and eduroam-style networks, Mikrotik
   `default-forwarding=no`) drop client-to-client traffic, multicast included.
 - Some access points filter or rate-limit multicast ("multicast helper" settings, IGMP snooping
-  without flooding of 224.0.0.251). Not the case on the lab Mikrotik: tested both directions on
-  2026-11-19 with 224.0.0.251:5353, after the robot had finished rebooting.
+  without flooding of 224.0.0.251). Not the case on the lab Mikrotik: tested in both directions
+  with 224.0.0.251:5353, after the robot had finished rebooting.
 - A Tailscale or VPN path carries no multicast at all.
 
 Management host:
@@ -86,44 +85,48 @@ headless role and the Setup job, then Tailscale when the time comes. The README'
 needs one sentence: resolve the name in PowerShell (`ping robotont-N.local`) and use the address
 in the Ubuntu terminal.
 
-## Implemented on 2026-11-30: the scan-driven workflow
+## The scan-driven workflow
 
-Leonid's target: image the card, press "0. Scan", select robots from a dropdown in every job, no
-numbers or addresses to type. Semaphore's dialog has String, Integer, Secret, Enum and Text
-fields and no checkboxes, so the Robot dropdown offers "all robots" and each robot (since
-2026-12-01 the scan result is the inventory, `inventory/scanned.py`, and a "Robots" text field
-takes numbers and ranges); a job inside the Semaphore container refreshes those dropdowns through the API
-(`bootstrap.py dropdowns`, admin credentials are in the container's environment).
+The target: image the card, press "0. Scan", select robots in every job, no numbers or
+addresses to type. Semaphore's dialog has String, Integer, Secret, Enum and Text fields and no
+checkboxes, so the Robot dropdown offers "all robots" and each robot of the last scan, and a
+"Robots" text field takes numbers, lists and ranges. A job inside the Semaphore container
+refreshes the dropdowns through the API (`bootstrap.py dropdowns`, admin credentials in the
+container's environment).
 
-- `scripts/robots.py`: the robot list (enrolled from `inventory/robots/`, discovered from
-  `server/state/robots.json`), the networks to scan, the dropdown entries, the selection.
-- `playbooks/scan.yml`: probe, hostname, record (moved addresses update the enrolment file and
-  the Prometheus targets), refresh the dropdowns.
-- `playbooks/setup_ubuntu.yml`: selection, facts, `group_by` on the architecture (the group
-  brings the Lite or NUC variables), the headless role up to the handover wait, then
+- `scripts/robots.py`: the robot list (the last scan, `server/state/robots.json`, which
+  `inventory/scanned.py` serves to Ansible as the group `scanned`), the networks to scan, the
+  dropdown entries, forget.
+- `playbooks/scan.yml`: probe, hostname, record (the list is replaced; a moved robot's Prometheus
+  target gets the new address), refresh the dropdowns.
+- `playbooks/select.yml`: the shared selection (dropdown or Robots field), the facts the robot
+  recorded (`/etc/robotont/facts.json`), the groups `robots` and `ready`.
+- `playbooks/setup_ubuntu.yml`: the headless role up to the handover wait, then
   `rediscover.yml` (imported), the reboot (`tasks/reboot.yml`), `rediscover.yml` again,
-  `verify.yml`, host role, Docker, node_exporter, enrolment, dropdown refresh. Both waits sit in
-  a block whose rescue marks a robot that did not come back at its address; the rediscovery
-  probes the robot's /24 by hostname and continues at the new address.
+  `verify.yml`, host role, Docker, node_exporter, the facts file, the Prometheus target. Both
+  waits sit in a block whose rescue marks a robot that did not come back at its address; the
+  rediscovery probes the robot's /24 by hostname and continues at the new address.
 - Configuration: `ROBOT_PASSWORD` (sudo and hotspot) and `ROBOT_SSH_KEY_FILE` (default
-  `~/.ssh/id_ed25519`). The lab Wi-Fi profile the host role used to write is removed from the
-  robot: the Imager card carries the lab Wi-Fi.
+  `~/.ssh/id_ed25519`). The Imager card carries the lab Wi-Fi; the host role writes no Wi-Fi
+  client profile.
 - The 192.168.200.N convention and `dhcp-identifier: mac` were not implemented: the scan binds
   names to addresses, and the rediscovery covers the handover reboot.
 
-## The test fleet (2026-11-30)
+## The test fleet
 
 `test/fleet/fleet.sh` creates fake robots as Multipass VMs (`up 7 8 9`, `list`, `down 7 8 9` or
-`down all`, which also removes their enrolment files). Each VM gets the cloud-init an Imager card
-would have: hostname robotont-N, user peko with ROBOT_PASSWORD from server/.env and the public
-key of ROBOT_SSH_KEY_FILE. The VMs sit on the Multipass bridge (10.97.0.0/24 here), which the
-Semaphore container reaches without any firewall rule, and which `0. Scan` lists among the host
-networks. Because the VMs are x86, Setup is run with `robotont_type=3lite` to take the Lite path.
-Limits: no Wi-Fi (the hotspot profile is written but never activates), no hardware. Since
-2026-12-01 the Lite image is also built for amd64, so a VM with 2 GB (`FLEET_MEMORY=2G`) can
-pull it and run the `driver` stack without devices; a 1 GB VM must not build (the build
-fallback refuses it) and gets Deploy with internet access off, then `test-talker` or "4. Run image".
+`down all`, which also removes them from the scan result and the Prometheus targets). Each VM
+gets the cloud-init an Imager card would have: hostname robotont-N, user peko with ROBOT_PASSWORD
+from server/.env and the public key of ROBOT_SSH_KEY_FILE. The VMs sit on the Multipass bridge
+(10.97.0.0/24 here), which the Semaphore container reaches without any firewall rule, and which
+"0. Scan" lists among the host networks. The VMs are x86, so Setup is run with the type Pi
+(`robotont_type=3lite`) to take the Lite path. Limits: no Wi-Fi (the hotspot profile is written
+but never activates), no hardware. The Lite image is built for amd64 too, so a VM with 2 GB
+(`FLEET_MEMORY=2G`) pulls it and runs the `driver` stack without devices; a 1 GB VM must not
+build (the build fallback refuses it) and gets Deploy with internet access off, then
+`test-talker` or "4. Run image".
 
-Found while setting it up: VirtualBox's kernel modules must be unloaded (`sudo modprobe -r
-vboxnetadp vboxnetflt vboxdrv`) or KVM refuses every guest; the snap cannot read /tmp;
-`FLEET_MIRROR=http://ee.archive.ubuntu.com/ubuntu` when Canonical's archive is unreachable.
+Known traps: VirtualBox's kernel modules must be unloaded (`sudo modprobe -r vboxnetadp
+vboxnetflt vboxdrv`) or KVM refuses every guest; the snap cannot read /tmp;
+`FLEET_MIRROR=http://ee.archive.ubuntu.com/ubuntu` when Canonical's archive is unreachable;
+stopping a Semaphore task does not stop an image build already running on a robot.
