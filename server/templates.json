@@ -14,10 +14,10 @@
       "description": "several robots: numbers, lists or ranges, for example 7 8 51 or 7-11; wins over the dropdown"},
      {"name": "robotont_type", "title": "Type", "type": "enum", "required": true, "default_value": "auto",
       "description": "a robot set up before keeps its type; a new robot: Pi = Raspberry Pi 5 (Robotont 3 Lite), NUC = Intel NUC (Robotont 3)",
-      "values": [{"name": "as recorded (new robot: from the hardware)", "value": "auto"}, {"name": "Pi (Robotont 3 Lite)", "value": "3lite"}, {"name": "NUC (Robotont 3)", "value": "3"}]},
+      "values": [{"name": "auto-detect", "value": "auto"}, {"name": "Pi (Robotont 3 Lite)", "value": "3lite"}, {"name": "NUC (Robotont 3)", "value": "3"}]},
      {"name": "camera", "title": "Camera", "type": "enum", "required": true, "default_value": "auto",
       "description": "IMX500 AI camera: a robot set up before keeps its flag, a new Lite robot is probed; yes or no overrides",
-      "values": [{"name": "as recorded (new robot: detected)", "value": "auto"}, {"name": "yes", "value": "yes"}, {"name": "no", "value": "no"}]}]},
+      "values": [{"name": "auto-detect", "value": "auto"}, {"name": "yes", "value": "yes"}, {"name": "no", "value": "no"}]}]},
   {"name": "2. Deploy", "playbook": "playbooks/deploy.yml",
    "description": "Stacks of this repository onto the robots: /srv/robotont, image pulls from GHCR, robotont.service. First deploy selects the driver stack. Re-run after a release bump or a new stack. 1 to 6 minutes (15 to 40 when the image must be built on the robot).",
    "survey_vars": [

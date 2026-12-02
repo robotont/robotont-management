@@ -166,8 +166,8 @@ hostname, the camera is detected, the password comes from `server/.env`.
 |---|---|---|
 | Robot | All robots, or one robot from the last scan | `robotont-51` |
 | Robots (optional) | Several robots by number; wins over the dropdown | `7 8 51`, `7-11` |
-| Type | A robot set up before keeps its type; for a new robot choose Pi (Raspberry Pi 5, Robotont 3 Lite) or NUC (Intel NUC, Robotont 3) | `as recorded` |
-| Camera | A robot set up before keeps its flag; a new Lite robot is probed for the IMX500; `yes` or `no` overrides | `as recorded` |
+| Type | `auto-detect` keeps the type of a robot set up before and reads a new robot's hardware; or choose Pi (Raspberry Pi 5, Robotont 3 Lite) or NUC (Intel NUC, Robotont 3) | `auto-detect` |
+| Camera | `auto-detect` keeps the flag of a robot set up before and probes a new Lite robot for the IMX500; `yes` or `no` overrides | `auto-detect` |
 
 ### 2. Deploy
 
