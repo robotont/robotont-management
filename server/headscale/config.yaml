@@ -3,7 +3,7 @@
 # Settings that differ from the package default are marked "<-".
 ---
 server_url: https://robotont.remrob.ut.ee        # <- the public name, HTTPS by the reverse proxy
-listen_addr: 0.0.0.0:8080                        # <- the reverse proxy on remrob.ut.ee forwards here (firewall: only from it)
+listen_addr: 0.0.0.0:8080                        # <- remrob.ut.ee's proxy forwards here; the firewall admits only it
 metrics_listen_addr: 127.0.0.1:9090
 grpc_listen_addr: 127.0.0.1:50443
 grpc_allow_insecure: false
