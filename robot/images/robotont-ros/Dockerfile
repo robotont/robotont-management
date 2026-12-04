@@ -45,7 +45,9 @@ RUN apt-get update \
 
 # The user to work as inside the "shell" stack: ssh on port 2222 (password set at start from
 # SHELL_PASSWORD by the entrypoint), sudo without a password, the device groups of the robot.
-RUN useradd --create-home --shell /bin/bash --uid 1000 robotont \
+# uid 1000 like peko on the robot; the base image's "ubuntu" account holds it and goes.
+RUN if id -u ubuntu > /dev/null 2>&1; then userdel -r ubuntu; fi \
+ && useradd --create-home --shell /bin/bash --uid 1000 robotont \
  && usermod -aG sudo,dialout,video,plugdev robotont \
  && echo 'robotont ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/robotont \
  && mkdir -p /run/sshd \
