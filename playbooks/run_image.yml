@@ -127,6 +127,11 @@
       ansible.builtin.debug:
         msg: "{{ image_pull.stdout_lines }}"
 
+    - name: Read the compose file as written
+      ansible.builtin.slurp:
+        src: "{{ stack_dir }}/compose.yaml"
+      register: compose_written
+
     - name: Activate the stack
       ansible.builtin.copy:
         content: "{{ stack_name }}\n"
@@ -169,3 +174,6 @@
           ({{ image }}).
           Back to the bringup: 3. Switch stack driver. Re-activate later: 4. Run image with the same name.
           {{ stack_status.stdout }}
+
+          {{ stack_dir }}/compose.yaml:
+          {{ compose_written.content | b64decode }}

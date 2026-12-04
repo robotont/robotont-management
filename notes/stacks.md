@@ -9,7 +9,8 @@ Exactly one stack is active at a time; it is recorded in `/etc/robotont/stack` a
 |---|---|---|
 | `driver` | bringup container only | default on every robot |
 | `demo-example` | bringup plus an example node | template for demo stacks (`university-celebration-day-demo-2026`) |
-| `test-talker` | one `ros2 topic pub` container, upstream image only | tests on a VM or without touching hardware |
+| `test-talker` | one `ros2 topic pub` container, upstream image on purpose | tests on a VM or without touching hardware |
+| `shell` | the robot image with nothing started: sshd on 2222 for the user robotont, hardware access, the home in a Docker volume | work and demo inside, an empty workspace |
 | `host` | `run.sh`: ROS installed on the host, no containers | legacy; only on robots set up by "Setup ROS (legacy)" |
 | `student`, `student-hw` | Phase D3 | study room |
 
@@ -19,9 +20,16 @@ Exactly one stack is active at a time; it is recorded in `/etc/robotont/stack` a
   are not stacks.
 - Every service `extends` one of the definitions in `_common/services.yaml`: `ros-app` (ROS, no
   hardware), `hardware` (may open devices), `driver`, `student`, `student-hw`.
-- Images are referenced by name and tag (`${ROBOTONT_IMAGE_REPO}/robotont-ros:${ROBOTONT_RELEASE}`
-  or any public image). CI builds the images defined in `../images/`; "2. Deploy" pulls whatever
-  the stacks reference.
+- The default image is the robot image of the deployed release: `ros-app` (and so `hardware`,
+  `driver`, `shell`) sets `${ROBOTONT_IMAGE_REPO}/robotont-ros:${ROBOTONT_RELEASE}`; a service
+  that names an image overrides it (`test-talker`, `student`). "2. Deploy" pulls whatever the
+  stacks reference.
+- Every container sees the stack files at `/home/robotont/stacks` (read-only), next to the
+  workspace `/home/robotont/ros2_ws` of the robot image.
+- A release (`robot/releases/<name>.repos`) is the pinned package commits plus a header line
+  `# base: <image>`; `scripts/releases.py` lists them for the Deploy dropdown, the base image for
+  the fallback build and the build matrix of the image workflow. "2. Deploy" writes the chosen
+  release into `/etc/robotont/robotont.env` and keeps it on re-runs ("as deployed").
 - Every service declares the hardware it opens in the label `robotont.devices`, comma separated,
   from the vocabulary `mainboard`, `lidar`, `gamepad`, `realsense`, `camera`. `mainboard`, `lidar`,
   `realsense` and `camera` are exclusive: `robotont-stack check` refuses a stack in which

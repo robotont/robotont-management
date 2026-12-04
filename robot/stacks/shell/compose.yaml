@@ -1,0 +1,11 @@
+# Stack "shell": the robot image with nothing running, to work and demo inside. Connect with
+# `ssh -p 2222 robotont@<robot>` (the robot password) or `docker exec -it robotont-shell bash`.
+# The workspace is /home/robotont/ros2_ws; the home is kept in a Docker volume across restarts
+# and stack switches. Hardware access as the driver stack: start what you need by hand.
+services:
+  shell:
+    extends:
+      file: ../_common/services.yaml
+      service: shell
+volumes:
+  robotont-shell-home: {}

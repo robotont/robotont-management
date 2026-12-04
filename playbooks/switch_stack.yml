@@ -83,7 +83,17 @@
       changed_when: false
       register: stack_status
 
+    - name: Read the stack's compose file (a host stack has none)
+      ansible.builtin.slurp:
+        src: "/srv/robotont/stacks/{{ stack }}/compose.yaml"
+      register: compose_file
+      failed_when: false
+
     - name: Report
       ansible.builtin.debug:
-        msg: "{{ inventory_hostname }}: {{ current_stack.stdout }} -> {{ stack }}\n\
-          {{ stack_status.stdout }}"
+        msg: >-
+          {{ inventory_hostname }}: {{ current_stack.stdout }} -> {{ stack }}
+          {{ stack_status.stdout }}
+
+          /srv/robotont/stacks/{{ stack }}/compose.yaml:
+          {{ compose_file.content | b64decode if compose_file.content is defined else 'none (host stack)' }}

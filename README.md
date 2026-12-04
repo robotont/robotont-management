@@ -178,6 +178,7 @@ first deploy the robot pulls its images (about 4 GB) and starts the `driver` sta
 |---|---|---|
 | Robot | All robots that are set up, or one robot | `all robots` |
 | Robots (optional) | Several robots by number; wins over the dropdown | `7 8 51`, `7-11` |
+| Release | The robot image to deploy, one of the files under `robot/releases/`; `as deployed` keeps what the robot has | `as deployed` |
 | Internet access | `no` for a robot that cannot reach GitHub: nothing is pulled or built, the images already on the robot are used | `yes` |
 
 ### 3. Switch stack
@@ -189,6 +190,13 @@ Stops the active stack and starts another one. The change survives a reboot.
 | Robot | All robots, or one | `robotont-51` |
 | Robots (optional) | Several robots by number; wins over the dropdown | `7 8 51`, `7-11` |
 | Stack | A stack from the repository; `host` runs the ROS installed on the robot itself (old robots) | `driver`, `demo-example` |
+
+The stack `shell` starts nothing: it is the robot image with an empty workspace to work in, for a
+demo or an experiment on the go. Connect from a laptop with `ssh -p 2222 robotont@robotont-N.local`
+and the robot password, or on the robot with `docker exec -it robotont-shell bash`. The workspace
+is `/home/robotont/ros2_ws`, the stack files are next to it under `/home/robotont/stacks`, and
+the home survives restarts and stack switches. The job prints the compose file of the stack it
+activates.
 
 ### 4. Run image
 
@@ -203,7 +211,10 @@ repository under `robot/stacks/`.
 | Robots (optional) | Several robots by number; wins over the dropdown | `7 8 51`, `7-11` |
 | Image | The image to run | `traefik/whoami:v1.11.0`, `ghcr.io/org/app:tag` |
 | Name | The stack name (lowercase letters, digits, hyphens); empty takes it from the image | `whoami` |
-| Command | Replaces the command of the image; empty keeps it | `ros2 run demo_nodes_cpp talker` |
+| Command | The command the container runs; empty keeps the image's own | `ros2 run demo_nodes_cpp talker` |
+
+The job prints the compose file it wrote, so what runs is never a guess; the file stays on the
+robot under `/srv/robotont/stacks/<name>/`.
 
 ### Without a job
 
@@ -227,8 +238,14 @@ a device claimed but not present, and a device claimed twice.
 
 A stack is a directory under `robot/stacks/` with a `compose.yaml`. Copy `demo-example`,
 rename the directory (lowercase letters, digits and hyphens), replace the extra service, and say
-in a label which devices the service opens. Run "2. Deploy" on a robot, then "3. Switch
-stack". The dropdown in Semaphore lists the directories after the next `up -d`.
+in a label which devices the service opens. A service that names no image runs the robot image
+of the deployed release. Run "2. Deploy" on a robot, then "3. Switch stack". The dropdown in
+Semaphore lists the directories after the next `up -d`.
+
+A release is a file under `robot/releases/`: the git commits of the ROS packages and, in its
+first lines, the base image. To make one, copy a file, change the commits or the base image,
+and push: GitHub builds the image for both Intel and ARM in a few minutes, and "2. Deploy"
+offers the new release in its dropdown after the next `up -d`.
 
 A package from another repository runs as a container image that its own repository
 publishes. `robot/images/README.md` is the guide for its maintainer: four files to add, then

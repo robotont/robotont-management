@@ -1,4 +1,5 @@
 # Robotont software release 2026.09-lite (vcstool format; `vcs import --input 2026.09-lite.repos src`).
+# base: ros:jazzy-ros-base
 #
 # Exactly what the first Robotont 3 Lite (robotont-123, Raspberry Pi 5) received from the
 # robotont-setup jazzy-rpi playbook on 2026-09-26: the `jazzy` heads of the Lite package list,

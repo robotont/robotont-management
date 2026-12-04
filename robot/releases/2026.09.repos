@@ -1,4 +1,5 @@
 # Robotont software release 2026.09 (vcstool format; `vcs import --input 2026.09.repos src`).
+# base: ros:jazzy-ros-base
 #
 # Pins exactly what the NUC robots run today: the `jazzy-devel` heads that robotont-setup
 # (branch jazzy-devel-veiko, roles/ros/files_for_robots/.rosinstall) imports, read from the local

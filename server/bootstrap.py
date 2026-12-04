@@ -27,6 +27,7 @@ INVENTORY_PATH, TEMPLATES_FILE.
 import http.cookiejar
 import json
 import os
+import subprocess
 import sys
 import time
 import urllib.error
@@ -132,7 +133,10 @@ def load_templates():
                     if not d.startswith("_") and os.path.isdir(os.path.join(STACKS_DIR, d))
                     and (os.path.exists(os.path.join(STACKS_DIR, d, "compose.yaml"))
                          or os.path.exists(os.path.join(STACKS_DIR, d, "run.sh"))))
+    releases = subprocess.run(["python3", os.path.join(REPO_PATH, "scripts", "releases.py"), "list"],
+                              capture_output=True, text=True).stdout.split()
     fills = {"@stacks": [{"name": w, "value": w} for w in stacks],
+             "@releases": [{"name": "as deployed (the robot's own)", "value": "auto"}] + [{"name": r, "value": r} for r in releases],
              "@robots": robot_choices()}
     for key, values in fills.items():
         print(f"  {key[1:]:<12} {', '.join(v['name'] for v in values)}")

@@ -6,7 +6,9 @@
 # Run it again after a release bump or a new stack: 1 to 6 minutes, mostly the pull.
 #
 #   Inputs (select.yml): robot, "all" (every robot of the last scan that is set up; the others are
-#          listed and skipped) or one robot name; robots, optional numbers such as "7 8 51" or "7-11".
+#          listed and skipped) or one robot name; robots, optional numbers such as "7 8 51" or "7-11";
+#          release, a file of robot/releases (the image tag) or "auto": what the robot has already,
+#          else the robot type's release (inventory/group_vars).
 #   CLI:   ansible-playbook playbooks/deploy.yml -K -e robot=robotont-123
 #          -e robotont_internet=false         robot without internet: no pull, no build on the robot
 #          (robotont_pull_images and robotont_build_fallback can still be set one by one)
@@ -19,6 +21,39 @@
 - name: Deploy the stacks
   hosts: ready
   become: true
+  pre_tasks:
+    - name: Check the release input
+      ansible.builtin.assert:
+        that: >-
+          release | default('auto') == 'auto'
+          or release is match('^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$')
+        fail_msg: "release must be a file name of robot/releases without .repos, or auto"
+        quiet: true
+
+    - name: Read the release the robot runs today
+      ansible.builtin.shell: grep -s '^ROBOTONT_RELEASE=' /etc/robotont/robotont.env | cut -d= -f2
+      register: deployed_release
+      changed_when: false
+      failed_when: false
+
+    # The chosen release wins; "auto" keeps what the robot has, and a new robot gets its type's.
+    - name: Decide the release
+      ansible.builtin.set_fact:
+        robotont_release: >-
+          {{ release if release | default('auto') != 'auto'
+             else deployed_release.stdout | trim if deployed_release.stdout | trim | length > 0
+             else robotont_release }}
+
+    - name: Read the base image of the release (for a build on the robot)
+      ansible.builtin.command: python3 {{ playbook_dir }}/../scripts/releases.py base {{ robotont_release | quote }}
+      delegate_to: localhost
+      become: false
+      register: release_base
+      changed_when: false
+
+    - name: Keep the base image
+      ansible.builtin.set_fact:
+        robotont_base_image: "{{ release_base.stdout | trim }}"
   roles:
     - robotont_stacks
   post_tasks:
@@ -31,4 +66,4 @@
 
     - name: Report
       ansible.builtin.debug:
-        msg: "{{ inventory_hostname }}: deployed\n{{ stack_status.stdout }}"
+        msg: "{{ inventory_hostname }}: deployed release {{ robotont_release }}\n{{ stack_status.stdout }}"

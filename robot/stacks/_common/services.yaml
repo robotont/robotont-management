@@ -4,8 +4,10 @@
 # Variables come from /etc/robotont/robotont.env (passed as --env-file by robotont-stack) and
 # ROBOTONT_STACK is set by robotont-stack itself. See notes/stacks.md.
 services:
-  # Anything that speaks ROS 2 on this robot.
+  # Anything that speaks ROS 2 on this robot. The image is the robot image of the deployed
+  # release unless the stack says otherwise.
   ros-app:
+    image: ${ROBOTONT_IMAGE_REPO}/robotont-ros:${ROBOTONT_RELEASE}
     network_mode: host          # DDS multicast discovery with laptops; "ports:" is ignored in this mode
     ipc: host                   # shared /dev/shm; not enough for Fast DDS shared memory, see below
     init: true                  # tini reaps the children of ros2 launch
@@ -22,6 +24,7 @@ services:
       ROBOTONT_RELEASE: "${ROBOTONT_RELEASE}"
     volumes:
       - /run/robotont:/run/robotont:ro      # status.json written by robotont-metrics
+      - /srv/robotont/stacks:/home/robotont/stacks:ro   # the stack files, next to the workspace
     labels:
       robotont.stack: "${ROBOTONT_STACK:-unknown}"
       robotont.devices: ""
@@ -44,13 +47,27 @@ services:
   # The robot bringup (driver, sensors, teleop): what robotont.service ran on the host.
   driver:
     extends: hardware
-    image: ${ROBOTONT_IMAGE_REPO}/robotont-ros:${ROBOTONT_RELEASE}
     container_name: robotont-driver      # one driver per robot; a second one fails at `up`
     command: ros2 launch robotont_support robotont_bringup.launch.py ${ROBOTONT_BRINGUP_ARGS:-}
     labels:
       robotont.stack: "${ROBOTONT_STACK:-unknown}"
       robotont.devices: "${ROBOTONT_DRIVER_DEVICES:-mainboard,gamepad}"
     oom_score_adj: -500
+
+  # An empty workspace to work in: the robot image with nothing started, sshd on port 2222 for
+  # the user robotont (password: the robot password), hardware access, the home kept in a Docker
+  # volume across restarts and stack switches. docker exec works too.
+  shell:
+    extends: hardware
+    container_name: robotont-shell
+    command: /usr/sbin/sshd -D -e
+    environment:
+      SHELL_PASSWORD: "${SHELL_PASSWORD:-}"
+    volumes:
+      - robotont-shell-home:/home/robotont
+    labels:
+      robotont.stack: "${ROBOTONT_STACK:-unknown}"
+      robotont.devices: "${ROBOTONT_DRIVER_DEVICES:-mainboard,gamepad}"
 
   # Student development container (Phase D3): sshd on port 2222, the whole home persists on the
   # host, no hardware. Students talk to the driver container over DDS.
@@ -91,3 +108,6 @@ services:
     labels:
       robotont.stack: "${ROBOTONT_STACK:-unknown}"
       robotont.devices: "mainboard,lidar,gamepad,realsense"
+
+volumes:
+  robotont-shell-home: {}       # the home of the shell stack (see the shell service)

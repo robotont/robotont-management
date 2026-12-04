@@ -1,12 +1,11 @@
-# Builds the robot images on GitHub's native runners and pushes them to GHCR, so robots pull
-# instead of building (notes/07). One build per release and architecture: the NUC release on
-# amd64, the Lite release on arm64 (the Raspberry Pi) and on amd64 (the x86 test fleet of
-# test/fleet poses as Lite robots). Each build is pushed by digest; the "tag" job then stitches
-# one multi-architecture tag per release. The registry build cache keeps the dependency layer
-# across releases, per architecture.
+# Builds the robot image for every release on GitHub's native runners and pushes it to GHCR, so
+# robots pull instead of building (notes/07). The releases are the files robot/releases/*.repos
+# (scripts/releases.py): each is built for amd64 and arm64 from the base image its header names,
+# pushed by digest, and the "tag" job stitches one multi-architecture tag per release. The
+# registry build cache keeps the dependency layer across releases, per release and architecture.
 #
-# Images: ghcr.io/<owner>/robotont-ros:<release>. The package is public (since 2026-12-01), so
-# the robots pull anonymously.
+# Images: ghcr.io/<owner>/robotont-ros:<release>. The package is public, so the robots pull
+# anonymously.
 name: images
 
 on:
@@ -15,6 +14,7 @@ on:
     paths:
       - robot/images/**
       - robot/releases/**
+      - scripts/releases.py
       - .github/workflows/images.yml
   workflow_dispatch:
 
@@ -26,20 +26,26 @@ env:
   IMAGE: ghcr.io/${{ github.repository_owner }}/robotont-ros
 
 jobs:
+  releases:
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.list.outputs.matrix }}
+      names: ${{ steps.list.outputs.names }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: list
+        run: |
+          echo "matrix=$(python3 scripts/releases.py matrix)" >> "$GITHUB_OUTPUT"
+          names=$(python3 scripts/releases.py list \
+                  | python3 -c 'import json, sys; print(json.dumps(sys.stdin.read().split()))')
+          echo "names=$names" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: releases
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - release: "2026.09"
-            arch: amd64
-            runner: ubuntu-24.04
-          - release: "2026.09-lite"
-            arch: arm64
-            runner: ubuntu-24.04-arm
-          - release: "2026.09-lite"
-            arch: amd64
-            runner: ubuntu-24.04
+        include: ${{ fromJson(needs.releases.outputs.matrix) }}
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
@@ -60,6 +66,7 @@ jobs:
           build-contexts: releases=robot/releases
           build-args: |
             RELEASE=${{ matrix.release }}
+            BASE_IMAGE=${{ matrix.base }}
           platforms: linux/${{ matrix.arch }}
           outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
           cache-from: type=registry,ref=${{ env.IMAGE }}:cache-${{ matrix.release }}-${{ matrix.arch }}
@@ -79,11 +86,11 @@ jobs:
           retention-days: 1
 
   tag:
-    needs: build
+    needs: [releases, build]
     runs-on: ubuntu-24.04
     strategy:
       matrix:
-        release: ["2026.09", "2026.09-lite"]
+        release: ${{ fromJson(needs.releases.outputs.names) }}
     steps:
       - uses: actions/download-artifact@v4
         with:

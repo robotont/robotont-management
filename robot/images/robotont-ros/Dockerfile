@@ -4,15 +4,16 @@
 #
 # Two layers on purpose. The apt dependencies of the release (large, change rarely) are installed
 # from a list the "sources" stage derives with rosdep, so the layer is cached across releases as
-# long as the list is unchanged. The sources and the built install space (small, change with
-# every release) come last. A release bump therefore pushes and pulls only the last layer.
+# long as the list is unchanged. The workspace /home/robotont/ros2_ws (sources in src, the merged
+# install space in install; small, changes with every release) comes last. A release bump
+# therefore pushes and pulls only the last layer.
 ARG BASE_IMAGE=ros:jazzy-ros-base
 
 # --- stage 1: sources of the release and the apt packages they need -------------------------
 FROM ${BASE_IMAGE} AS sources
 ARG RELEASE
 ARG ROSDEP_SKIP_KEYS="rviz2 camera_ros"
-WORKDIR /opt/robotont/ws
+WORKDIR /home/robotont/ros2_ws
 COPY --from=releases ${RELEASE}.repos /opt/robotont/release.repos
 RUN mkdir -p src \
  && vcs import --input /opt/robotont/release.repos src \
@@ -39,16 +40,27 @@ RUN apt-get update \
       ros-${ROS_DISTRO}-joy \
       ros-${ROS_DISTRO}-teleop-twist-joy \
       ros-${ROS_DISTRO}-demo-nodes-cpp \
+      openssh-server sudo \
  && rm -rf /var/lib/apt/lists/*
 
-# The release itself: sources and a merged install space outside the workspace.
-WORKDIR /opt/robotont/ws
+# The user to work as inside the "shell" stack: ssh on port 2222 (password set at start from
+# SHELL_PASSWORD by the entrypoint), sudo without a password, the device groups of the robot.
+RUN useradd --create-home --shell /bin/bash --uid 1000 robotont \
+ && usermod -aG sudo,dialout,video,plugdev robotont \
+ && echo 'robotont ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/robotont \
+ && mkdir -p /run/sshd \
+ && printf 'Port 2222\nPermitRootLogin no\nPasswordAuthentication yes\n' > /etc/ssh/sshd_config.d/robotont.conf \
+ && printf '\nsource /opt/ros/%s/setup.bash\nsource /home/robotont/ros2_ws/install/setup.bash\n' "${ROS_DISTRO}" \
+      >> /home/robotont/.bashrc
+
+# The release itself: the ROS 2 workspace, laid out as usual (src, install; build and log removed).
+WORKDIR /home/robotont/ros2_ws
 COPY --from=sources /opt/robotont/release.repos /opt/robotont/release.repos
-COPY --from=sources /opt/robotont/ws/src src
+COPY --from=sources /home/robotont/ros2_ws/src src
 RUN . /opt/ros/${ROS_DISTRO}/setup.sh \
- && colcon build --merge-install --install-base /opt/robotont/install \
-      --cmake-args -DCMAKE_BUILD_TYPE=Release \
- && rm -rf build log
+ && colcon build --merge-install --cmake-args -DCMAKE_BUILD_TYPE=Release \
+ && rm -rf build log \
+ && chown -R robotont:robotont /home/robotont
 
 COPY entrypoint.sh /robotont_entrypoint.sh
 RUN chmod 0755 /robotont_entrypoint.sh

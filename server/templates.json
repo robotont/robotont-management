@@ -26,6 +26,9 @@
       "values": "@robots"},
      {"name": "robots", "title": "Robots (optional)", "type": "", "required": false,
       "description": "several robots: numbers, lists or ranges, for example 7 8 51 or 7-11; wins over the dropdown"},
+     {"name": "release", "title": "Release", "type": "enum", "required": true, "default_value": "auto",
+      "description": "the robot image to deploy: a file of robot/releases (the pinned ROS packages and the base image); \"as deployed\" keeps the robot's current one",
+      "values": "@releases"},
      {"name": "robotont_internet", "title": "Internet access", "type": "enum", "required": true, "default_value": "true",
       "description": "no: the robot cannot reach GHCR, nothing is pulled or built, the images on the robot are used",
       "values": [{"name": "yes", "value": "true"}, {"name": "no", "value": "false"}]}]},
@@ -53,5 +56,5 @@
      {"name": "stack", "title": "Name", "type": "", "required": false,
       "description": "stack name, [a-z0-9-] up to 63 characters; empty: taken from the image (prom/node-exporter:v1.9.1 becomes node-exporter)"},
      {"name": "command", "title": "Command", "type": "", "required": false,
-      "description": "overrides the image's command, for example: ros2 run demo_nodes_cpp talker"}]}
+      "description": "the command the container runs, for example: ros2 run demo_nodes_cpp talker; empty keeps the image's own. The job prints the compose file it wrote."}]}
 ]
