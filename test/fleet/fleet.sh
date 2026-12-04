@@ -18,6 +18,7 @@
 #   docker compose -f server/compose.yaml run --rm -T bootstrap run "1. Setup Ubuntu" --var robot=robotont-7 --var robotont_type=3lite
 # "2. Deploy" pulls the Lite image (built for amd64 too) on a VM with FLEET_MEMORY=2G and starts the
 # driver stack without devices; a 1 GB VM gets internet access = no (the build fallback refuses it).
+# A robot image is about 4 GB: FLEET_DISK=20G for a VM that will hold more than one release.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
