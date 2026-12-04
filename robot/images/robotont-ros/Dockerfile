@@ -45,17 +45,21 @@ RUN apt-get update \
 
 # The user to work as inside the "shell" stack: ssh on port 2222 (password set at start from
 # SHELL_PASSWORD by the entrypoint), sudo without a password, the device groups of the robot.
-# ROS is sourced at the top of .bashrc: Ubuntu's default returns early for a non-interactive
-# shell, and `ssh robot command` must find ros2 too.
-# The same user as on the robot, peko, uid 1000; the base image's "ubuntu" account holds the uid and goes.
+# The same user as on the robot, peko, uid 1000; the base image's "ubuntu" account holds the uid
+# and goes. ROS and the workspace are sourced from system files, not from the home (the "shell"
+# stack keeps the home in a volume, which Docker fills from the image only once): /etc/profile.d
+# for login shells, the top of /etc/bash.bashrc for interactive shells (docker exec; Ubuntu's
+# file returns early for non-interactive ones), and BASH_ENV from sshd for `ssh robot command`.
 RUN if id -u ubuntu > /dev/null 2>&1; then userdel -r ubuntu; fi \
  && useradd --create-home --shell /bin/bash --uid 1000 peko \
  && usermod -aG sudo,dialout,video,plugdev peko \
  && echo 'peko ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/peko \
  && mkdir -p /run/sshd \
- && printf 'Port 2222\nPermitRootLogin no\nPasswordAuthentication yes\n' > /etc/ssh/sshd_config.d/robotont.conf \
- && printf 'source /opt/ros/%s/setup.bash\nsource /home/peko/ros2_ws/install/setup.bash\n' "${ROS_DISTRO}" \
-      | cat - /home/peko/.bashrc > /tmp/bashrc && mv /tmp/bashrc /home/peko/.bashrc
+ && printf 'Port 2222\nPermitRootLogin no\nPasswordAuthentication yes\nSetEnv BASH_ENV=/etc/profile.d/robotont-ros.sh\n' \
+      > /etc/ssh/sshd_config.d/robotont.conf \
+ && printf 'source /opt/ros/%s/setup.bash\n[ -f /home/peko/ros2_ws/install/setup.bash ] && source /home/peko/ros2_ws/install/setup.bash\n' \
+      "${ROS_DISTRO}" > /etc/profile.d/robotont-ros.sh \
+ && printf 'source /etc/profile.d/robotont-ros.sh\n' | cat - /etc/bash.bashrc > /tmp/bashrc && mv /tmp/bashrc /etc/bash.bashrc
 
 # The release itself: the ROS 2 workspace, laid out as usual (src, install; build and log removed).
 WORKDIR /home/peko/ros2_ws
