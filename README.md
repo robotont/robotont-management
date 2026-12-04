@@ -192,9 +192,9 @@ Stops the active stack and starts another one. The change survives a reboot.
 | Stack | A stack from the repository; `host` runs the ROS installed on the robot itself (old robots) | `driver`, `demo-example` |
 
 The stack `shell` starts nothing: it is the robot image with an empty workspace to work in, for a
-demo or an experiment on the go. Connect from a laptop with `ssh -p 2222 robotont@robotont-N.local`
+demo or an experiment on the go. Connect from a laptop with `ssh -p 2222 peko@robotont-N.local`
 and the robot password, or on the robot with `docker exec -it robotont-shell bash`. The workspace
-is `/home/robotont/ros2_ws`, the stack files are next to it under `/home/robotont/stacks`, and
+is `/home/peko/ros2_ws`, the stack files are next to it under `/home/peko/stacks`, and
 the home survives restarts and stack switches. The job prints the compose file of the stack it
 activates.
 

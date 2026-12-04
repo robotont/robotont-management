@@ -24,7 +24,7 @@ services:
       ROBOTONT_RELEASE: "${ROBOTONT_RELEASE}"
     volumes:
       - /run/robotont:/run/robotont:ro      # status.json written by robotont-metrics
-      - /srv/robotont/stacks:/home/robotont/stacks:ro   # the stack files, next to the workspace
+      - /srv/robotont/stacks:/home/peko/stacks:ro   # the stack files, next to the workspace
     labels:
       robotont.stack: "${ROBOTONT_STACK:-unknown}"
       robotont.devices: ""
@@ -55,7 +55,7 @@ services:
     oom_score_adj: -500
 
   # An empty workspace to work in: the robot image with nothing started, sshd on port 2222 for
-  # the user robotont (password: the robot password), hardware access, the home kept in a Docker
+  # the user peko (password: the robot password), hardware access, the home kept in a Docker
   # volume across restarts and stack switches. docker exec works too.
   shell:
     extends: hardware
@@ -64,7 +64,7 @@ services:
     environment:
       SHELL_PASSWORD: "${SHELL_PASSWORD:-}"
     volumes:
-      - robotont-shell-home:/home/robotont
+      - robotont-shell-home:/home/peko
     labels:
       robotont.stack: "${ROBOTONT_STACK:-unknown}"
       robotont.devices: "${ROBOTONT_DRIVER_DEVICES:-mainboard,gamepad}"

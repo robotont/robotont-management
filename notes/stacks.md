@@ -10,7 +10,7 @@ Exactly one stack is active at a time; it is recorded in `/etc/robotont/stack` a
 | `driver` | bringup container only | default on every robot |
 | `demo-example` | bringup plus an example node | template for demo stacks (`university-celebration-day-demo-2026`) |
 | `test-talker` | one `ros2 topic pub` container, upstream image on purpose | tests on a VM or without touching hardware |
-| `shell` | the robot image with nothing started: sshd on 2222 for the user robotont, hardware access, the home in a Docker volume | work and demo inside, an empty workspace |
+| `shell` | the robot image with nothing started: sshd on 2222 for the user peko, hardware access, the home in a Docker volume | work and demo inside, an empty workspace |
 | `host` | `run.sh`: ROS installed on the host, no containers | legacy; only on robots set up by "Setup ROS (legacy)" |
 | `student`, `student-hw` | Phase D3 | study room |
 
@@ -24,8 +24,8 @@ Exactly one stack is active at a time; it is recorded in `/etc/robotont/stack` a
   `driver`, `shell`) sets `${ROBOTONT_IMAGE_REPO}/robotont-ros:${ROBOTONT_RELEASE}`; a service
   that names an image overrides it (`test-talker`, `student`). "2. Deploy" pulls whatever the
   stacks reference.
-- Every container sees the stack files at `/home/robotont/stacks` (read-only), next to the
-  workspace `/home/robotont/ros2_ws` of the robot image.
+- Every container sees the stack files at `/home/peko/stacks` (read-only), next to the
+  workspace `/home/peko/ros2_ws` of the robot image.
 - A release (`robot/releases/<name>.repos`) is the pinned package commits plus a header line
   `# base: <image>`; `scripts/releases.py` lists them for the Deploy dropdown, the base image for
   the fallback build and the build matrix of the image workflow. "2. Deploy" writes the chosen
