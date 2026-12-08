@@ -227,6 +227,31 @@ robot under `/srv/robotont/stacks/<name>/`.
 - **Change the camera flag** of a robot: run "1. Setup Ubuntu" with Camera `yes` or `no`,
   then "2. Deploy".
 
+## The VPN
+
+Robots and laptops on different networks reach each other through the fleet VPN: a Headscale
+server at `vpn.robotont.eu` (the `robotont-cloud` repository) and the Tailscale client on each
+device. No job does this yet; the steps are done by hand.
+
+On the server, as `robotont` (`ssh robotont@robotont.eu`; your ssh key must be added in the
+DigitalOcean account first):
+
+1. See the users: `headscale users list`. User 1 is `robotont`, for every device of the fleet.
+2. Make a key for the fleet, usable many times, valid 90 days:
+   `headscale preauthkeys create --user 1 --reusable --expiration 90d`
+3. Or a key for yourself, usable once, valid one hour: `headscale preauthkeys create --user 2 --expiration 1h`.
+   The expiration is the key's, not the connection's: a joined device stays joined.
+
+On the robot, as `peko`:
+
+1. Install the client: `curl -fsSL https://tailscale.com/install.sh | sh`
+2. Join: `sudo tailscale up --login-server https://vpn.robotont.eu --authkey <key>`
+3. Check: `tailscale status`. Devices reach each other by name, `ping robotont-7`.
+
+Keeping order, on the server: `headscale nodes list` shows the devices and
+`headscale nodes delete -i <id>` removes one; `headscale preauthkeys list` shows the keys and
+`headscale preauthkeys expire --id <id>` turns one off.
+
 ## The dashboard
 
 Grafana shows how many robots are online, a list of every robot with its state, and for each
